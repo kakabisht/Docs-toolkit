@@ -18,6 +18,14 @@ and helps with the jobs that otherwise take a script per project:
 | `agent` | A documentation agent: finds what the code defines that the docs miss, fetches product context over MCP, drafts the pages, validates and scores them, and waits for a person to approve |
 | `mcp serve` | Docs and knowledge-base passages over the Model Context Protocol, for the agent or any MCP client |
 
+**Documentation:** [hridyesh.dev/docsbot](https://hridyesh.dev/docsbot/) ·
+[Get started](docs/getting-started.md) ·
+[Solutions](docs/README.md#solutions) ·
+[CLI reference](docs/reference/cli.md) ·
+[Configuration reference](docs/reference/configuration.md) ·
+[Check rules](docs/reference/rules.md) ·
+[Contributing](CONTRIBUTING.md)
+
 It is a working tool, not a finished one. Scores are indicators from fixed rules, not
 measurements of reader success, and the defaults are starting values
 ([D9](docs/decisions.md#d9-audit-thresholds-and-weights-starting-values)).
@@ -321,3 +329,6 @@ are in [`docs/decisions.md`](docs/decisions.md), and an introductory post is dra
 
 Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). docsbot is
 released under the [Apache License 2.0](LICENSE).
+
+docsbot is built by [Hridyesh Bisht](https://hridyesh.dev); see it alongside other
+projects at [hridyesh.dev/projects](https://hridyesh.dev/projects).
