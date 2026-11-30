@@ -18,6 +18,10 @@ type Config struct {
 	BaseURL string `yaml:"base_url"`
 	// ContentDir overrides auto-detection of the content root inside a local repo.
 	ContentDir string `yaml:"content_dir"`
+	// Routes maps a folder inside the content root to the path it is published
+	// under, for generators whose routes are set in code (Astro content
+	// collections): blog: /blogs publishes blog/post.md at /blogs/post.
+	Routes map[string]string `yaml:"routes"`
 	// StaticDirs are extra folders searched for images and downloads in local mode.
 	StaticDirs   []string `yaml:"static_dirs"`
 	NavFile      string   `yaml:"nav_file"`       // navigation source (mkdocs.yml, SUMMARY.md, sidebars.json, a YAML list); auto-detected when empty

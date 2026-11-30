@@ -203,7 +203,7 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 		})
 	} else {
 		s, err = crawl.LoadLocal(source, crawl.LocalOptions{
-			ContentDir: cfg.ContentDir, StaticDirs: cfg.StaticDirs, BaseURL: cfg.BaseURL,
+			ContentDir: cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, BaseURL: cfg.BaseURL,
 			Include: cfg.Include, Exclude: cfg.Exclude, MaxPages: cfg.MaxPages,
 			AnchorStyle: cfg.AnchorStyle, NavFile: cfg.NavFile, MDXLinkProps: cfg.MDXLinkProps,
 		})
@@ -212,6 +212,9 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 		return nil, err
 	}
 	if len(s.Pages) == 0 {
+		if s.Mode == crawl.Local {
+			return nil, fmt.Errorf("no pages found in %s (looked in content root %q for .md, .mdx, .html and .adoc files); set the folder with --content-dir or content_dir", source, s.Content)
+		}
 		return nil, fmt.Errorf("no pages found in %s", source)
 	}
 	where := ""

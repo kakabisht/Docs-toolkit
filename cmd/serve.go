@@ -23,7 +23,7 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			srv, err := devserver.New(args[0], crawl.LocalOptions{ContentDir: cfg.ContentDir, StaticDirs: cfg.StaticDirs, Include: cfg.Include, Exclude: cfg.Exclude})
+			srv, err := devserver.New(args[0], crawl.LocalOptions{ContentDir: cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, Include: cfg.Include, Exclude: cfg.Exclude})
 			if err != nil {
 				return err
 			}

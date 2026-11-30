@@ -6,6 +6,10 @@ base_url: https://docs.example.com
 
 # Content root inside the repo. Auto-detected (content/en, content, docs, ...) when empty.
 # content_dir: docs
+# Published path of folders in the content root, when the generator sets routes
+# in code (Astro content collections). Here blog/post.md is served at /blogs/post.
+# routes:
+#   blog: /blogs
 # Folders searched for images and downloads.
 # static_dirs: [static, public]
 

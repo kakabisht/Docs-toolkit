@@ -23,10 +23,11 @@ type LocalOptions struct {
 	Include      []string
 	Exclude      []string
 	MaxPages     int
-	AnchorStyle  string   // github | mkdocs | sphinx | kramdown; detected from the generator when empty
-	NavFile      string   // explicit navigation file, relative to the repo root
-	MDXLinkProps []string // JSX props holding link targets
-	NoGit        bool     // skip git history (last-modified dates)
+	AnchorStyle  string            // github | mkdocs | sphinx | kramdown; detected from the generator when empty
+	NavFile      string            // explicit navigation file, relative to the repo root
+	MDXLinkProps []string          // JSX props holding link targets
+	Routes       map[string]string // content folder -> published path prefix
+	NoGit        bool              // skip git history (last-modified dates)
 }
 
 var skipDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".next": true, ".docusaurus": true, "build": true, "dist": true, "public": true, "resources": true, "_site": true, "site": true}
@@ -147,6 +148,9 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		pg.RepoPath = path.Join(s.Content, rel)
 		pg.Source = "local"
 		pg.Key = localRoute(rel, fm, s.Generator)
+		if fm.URL == "" {
+			pg.Key = applyRoutes(pg.Key, opt.Routes)
+		}
 		if s.Base != nil {
 			u := *s.Base
 			u.Path = strings.TrimSuffix(s.Base.Path, "/") + pg.Key
@@ -220,14 +224,55 @@ func isStatic(rel string, dirs []string) bool {
 	return false
 }
 
-// detectContent finds the content root of common docs generators.
+// applyRoutes moves a page under the published path of its content folder,
+// using the longest matching folder in routes.
+func applyRoutes(key string, routes map[string]string) string {
+	best, to := "", ""
+	for from, t := range routes {
+		f := "/" + strings.ToLower(strings.Trim(filepath.ToSlash(from), "/"))
+		if f != "/" && len(f) > len(best) && (key == f || strings.HasPrefix(key, f+"/")) {
+			best, to = f, t
+		}
+	}
+	if best == "" {
+		return key
+	}
+	return RouteKey("/" + strings.Trim(to, "/") + strings.TrimPrefix(key, best))
+}
+
+// detectContent finds the content root of common docs generators: the first
+// candidate folder that holds at least one page. A folder that exists but has no
+// pages (Astro's src/pages, which holds .astro files) is passed over.
 func detectContent(root string) string {
-	for _, c := range []string{"content/en", "content/docs", "content", "docs/content", "src/content/docs", "docs", "doc", "documentation", "pages", "src/pages", "modules/ROOT/pages"} {
-		if fi, err := os.Stat(filepath.Join(root, c)); err == nil && fi.IsDir() {
+	for _, c := range []string{"content/en", "content/docs", "content", "docs/content", "src/content/docs", "src/content", "docs", "doc", "documentation", "pages", "src/pages", "modules/ROOT/pages"} {
+		if hasPages(filepath.Join(root, c)) {
 			return c
 		}
 	}
 	return "."
+}
+
+// hasPages reports whether dir holds a page file, skipping the folders the
+// content walk skips.
+func hasPages(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != dir && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if pageExts[strings.ToLower(filepath.Ext(p))] {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 var numericPrefix = regexp.MustCompile(`^\d+[-_.]`)

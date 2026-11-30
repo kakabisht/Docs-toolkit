@@ -407,7 +407,7 @@ Shortcodes and JSX are kept as written and listed.`,
 // startPreview serves the repository on a free local port in preview mode
 // (only the llms.txt files the repo ships), for afdocs to check.
 func startPreview(source string, cfg config.Config) (string, func(), error) {
-	srv, err := devserver.New(source, crawl.LocalOptions{ContentDir: cfg.ContentDir, StaticDirs: cfg.StaticDirs, Include: cfg.Include, Exclude: cfg.Exclude})
+	srv, err := devserver.New(source, crawl.LocalOptions{ContentDir: cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, Include: cfg.Include, Exclude: cfg.Exclude})
 	if err != nil {
 		return "", nil, err
 	}
