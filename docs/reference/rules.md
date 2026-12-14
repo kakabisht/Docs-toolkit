@@ -22,6 +22,7 @@ from the version you have installed.
 | `link-missing-anchor` | error | a link points to a `#section` that does not exist on the target page |
 | `link-case-mismatch` | error | a link only resolves on case-insensitive file systems (macOS, Windows), not on Linux |
 | `link-empty` | warning | a link has an empty target |
+| `link-malformed` | error | a link target is not a valid URL, such as `\https://…` with a stray backslash |
 | `link-not-in-nav` | warning | a link points to a page that is not in the navigation |
 | `link-redirect` | warning | a link goes through a redirect or alias; link to the canonical page |
 | `link-external-broken` | error | an external URL returns 404 or 410 |
@@ -29,7 +30,7 @@ from the version you have installed.
 | `link-external-server-error` | warning | an external URL returns a server error (5xx) after a retry |
 | `link-external-timeout` | warning | an external URL timed out or could not be reached |
 | `link-external-redirect` | info | an external URL permanently redirects; update the link |
-| `link-external-unverified` | info | an external site refused an automated check (401, 403 or 429); verify by hand |
+| `link-external-unverified` | info | an external site refused an automated check (401, 403 or 429); verify by hand. Pages on the docs site's own host that need a login (401 or 403) are skipped |
 | `nav-missing-target` | error | a navigation entry points to a page that does not exist |
 | `page-duplicate-slug` | error | two files publish to the same URL |
 | `page-orphan` | warning | no page or navigation entry links to this page (see `check.entry_pages`) |

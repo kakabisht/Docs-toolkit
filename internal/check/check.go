@@ -47,6 +47,8 @@ var DefaultIgnoreURLs = []*regexp.Regexp{
 	regexp.MustCompile(`^https?://([^/]+\.)?example(\.(com|org|net))?([:/]|$)`),
 	regexp.MustCompile(`^https?://[^/]+\.(invalid|test|local|localhost|internal|example)([:/]|$)`),
 	regexp.MustCompile(`^https?://[^/]*(<|>|\{|\}|%3C|%7B|your-|my-|YOUR_|<your)`),
+	// placeholder accounts in example URLs: github.com/my-org/my-plugin
+	regexp.MustCompile(`^https?://[^/]+/(my|your)-(org|organization|user|username|account|company|team|project|repo)(/|$)`),
 }
 
 // DefaultTodo matches leftover markers. Inline code and code blocks are not searched.
@@ -133,6 +135,11 @@ func (c *checker) links(ctx context.Context) {
 		}
 		for _, l := range p.Links {
 			if l.Nav {
+				// Site navigation is not checked, but a page the navigation
+				// links to is not an orphan.
+				if t := s.Resolve(p, l.Href); t.Kind == crawl.KindInternal && t.Page != nil && t.Page.Key != p.Key {
+					c.inbound[t.Page.Key] = true
+				}
 				continue
 			}
 			file := fileOf(p)
@@ -268,6 +275,10 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 			c.e.Add("link-not-in-nav", file, l.Line, l.Column, href, fmt.Sprintf("Links to %s, which is not in the navigation (%s)", fileOf(t.Page), s.Nav.Source), "Add the page to the navigation, or link to a page that is.")
 		}
 	case crawl.KindExternal:
+		if _, err := url.Parse(href); err != nil {
+			c.e.Add("link-malformed", file, l.Line, l.Column, href, fmt.Sprintf("%s is not a valid URL: %s", href, shortErr(err.Error())), "Fix the typo; a stray backslash or space is the usual cause.")
+			return
+		}
 		if c.opt.Offline || c.ignoredURL(t.URL) {
 			return
 		}
@@ -436,6 +447,10 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 		add("link-external-broken", fmt.Sprintf("%s returns %d", u, r.Status), "Update the link to the page's new address, or remove it.")
 	case r.Status >= 500:
 		add("link-external-server-error", fmt.Sprintf("%s returns %d (after %d retries)", u, r.Status, r.Retried), "Often temporary; the scheduled full run will confirm.")
+	case (r.Status == 401 || r.Status == 403) && !ref.internal && c.sameHost(u):
+		// The docs site's own product pages (dashboards, settings) need a
+		// login. The docs pages on this host were fetched, so this is not
+		// bot protection, and a link checker can never verify them.
 	case r.Status == 401 || r.Status == 403 || r.Status == 429 || r.Status == 999:
 		add("link-external-unverified", fmt.Sprintf("%s refused an automated check (%d)", u, r.Status), "Bot protection, not necessarily a broken link. Open it in a browser to confirm.")
 	case r.Status == 0 && r.Timeout():
@@ -456,6 +471,18 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 			add("link-external-anchor", fmt.Sprintf("%s has no element with id %q", u, ref.fragment), "The section may have been renamed; anchors added by scripts can't be seen.")
 		}
 	}
+}
+
+// sameHost reports whether u is on the docs site's own host, ignoring www.
+func (c *checker) sameHost(u string) bool {
+	if c.s.Base == nil || c.s.Base.Host == "" {
+		return false
+	}
+	pu, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimPrefix(strings.ToLower(pu.Host), "www."), strings.TrimPrefix(strings.ToLower(c.s.Base.Host), "www."))
 }
 
 func shortErr(s string) string {

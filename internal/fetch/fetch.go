@@ -167,7 +167,9 @@ func (c *Client) do(ctx context.Context, method, u string, keepBody bool) *Respo
 func (c *Client) doOnce(ctx context.Context, method, u string, keepBody bool) *Response {
 	key := method + " " + u
 	if !keepBody {
-		key = "CHECK " + u
+		// HEAD and GET checks are cached apart: Check retries a failed HEAD
+		// with GET, and a shared key would hand the retry the HEAD result.
+		key = "CHECK " + key
 	}
 	if r := c.cacheGet(key); r != nil {
 		return r
@@ -268,7 +270,10 @@ func (c *Client) once(ctx context.Context, method, u string) (*http.Response, er
 		return nil, err
 	}
 	req.Header.Set("User-Agent", c.opt.UserAgent)
-	req.Header.Set("Accept", "text/html,text/markdown;q=0.9,application/xhtml+xml,*/*;q=0.8")
+	// Ask like a browser. Some sites answer an Accept that lists text/markdown
+	// with 404 instead of their usual redirect; Markdown copies are fetched
+	// by their own .md URLs instead.
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
 	return c.http.Do(req)
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,6 +43,36 @@ func TestHeadFallback(t *testing.T) {
 	defer srv.Close()
 	r := New(Options{}).Check(context.Background(), srv.URL)
 	if r.Status != 200 {
+		t.Errorf("status %d", r.Status)
+	}
+}
+
+// A server that answers HEAD with 404 but GET with 200 is not broken, even
+// when responses are cached.
+func TestHeadFallbackWithCache(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	c := New(Options{CacheDir: t.TempDir(), CacheTTL: time.Hour})
+	for i := 0; i < 2; i++ {
+		if r := c.Check(context.Background(), srv.URL+"/page"); r.Status != 200 {
+			t.Errorf("run %d: status %d, want 200", i, r.Status)
+		}
+	}
+}
+
+// Link checks ask like a browser: some sites 404 when Markdown is accepted.
+func TestBrowserAccept(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.Header.Get("Accept"), "markdown") {
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	if r := New(Options{}).Check(context.Background(), srv.URL); r.Status != 200 {
 		t.Errorf("status %d", r.Status)
 	}
 }

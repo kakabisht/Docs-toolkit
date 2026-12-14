@@ -56,7 +56,7 @@ func New(dir string, opt crawl.LocalOptions) (*Server, error) {
 		}
 		srv.pages[p.Key] = p
 		for _, a := range p.Aliases {
-			srv.alias[crawl.RouteKey(a)] = p.Key
+			srv.alias[s.AliasKey(p, a)] = p.Key
 		}
 	}
 	return srv, nil

@@ -56,12 +56,21 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 			return nil, fmt.Errorf("base_url: %w", err)
 		}
 	}
+	s.Generator = detectGenerator(root)
+	var hugo hugoConfig
+	if s.Generator == "hugo" {
+		hugo = readHugoConfig(root)
+	}
 	s.Content = opt.ContentDir
+	if s.Content == "" {
+		s.Content = hugo.contentRoot(root)
+	}
 	if s.Content == "" {
 		s.Content = detectContent(root)
 	}
 	s.Content = filepath.ToSlash(path.Clean(s.Content))
-	s.Generator = detectGenerator(root)
+	// Hugo module mounts decide where each content file is published
+	mounts := hugo.contentMounts(s.Content)
 	s.AnchorStyle = opt.AnchorStyle
 	if s.AnchorStyle == "" {
 		s.AnchorStyle = map[string]string{"mkdocs": parse.StyleMkDocs, "jekyll": parse.StyleKramdown, "sphinx": parse.StyleSphinx}[s.Generator]
@@ -118,9 +127,19 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 			return nil
 		}
 		if d.IsDir() {
-			// "_" folders hold partials and includes that are never published (Hugo _common, Docusaurus _partials)
-			if p != contentAbs && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")) {
+			if p == contentAbs {
+				return nil
+			}
+			if d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
+			}
+			// "_" folders hold partials and includes that are never published (Hugo _common, Docusaurus _partials),
+			// unless a Hugo mount publishes them
+			if strings.HasPrefix(d.Name(), "_") {
+				rel, _ := filepath.Rel(contentAbs, p)
+				if !mountedUnderscore(filepath.ToSlash(rel), mounts) {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
@@ -148,6 +167,15 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		pg.RepoPath = path.Join(s.Content, rel)
 		pg.Source = "local"
 		pg.Key = localRoute(rel, fm, s.Generator)
+		if fm.URL == "" && len(mounts) > 0 {
+			routes, ok := mountRoutes(rel, pg.Key, mounts)
+			if !ok {
+				return nil // no mount publishes this file
+			}
+			// served at every mount that includes it; the first is canonical
+			pg.Key = routes[0]
+			pg.Aliases = append(pg.Aliases, routes[1:]...)
+		}
 		if fm.URL == "" {
 			pg.Key = applyRoutes(pg.Key, opt.Routes)
 		}

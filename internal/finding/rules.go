@@ -36,6 +36,7 @@ func init() {
 	reg("link-not-in-nav", Links, Warning, "Link points to a page that is not in the navigation")
 	reg("link-redirect", Links, Warning, "Link goes through a redirect or alias; link to the canonical page")
 	reg("link-empty", Links, Warning, "Link has an empty target")
+	reg("link-malformed", Links, Error, "Link target is not a valid URL (often a stray backslash or space)")
 	reg("page-orphan", Links, Warning, "No page or navigation entry links to this page")
 	reg("nav-missing-target", Links, Error, "Navigation entry points to a page that does not exist")
 	reg("page-duplicate-slug", Links, Error, "Two files publish to the same URL")

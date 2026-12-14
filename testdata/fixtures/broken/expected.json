@@ -178,6 +178,16 @@
     "hint": "Add the destination or remove the link."
   },
   {
+    "rule": "link-malformed",
+    "severity": "error",
+    "file": "docs/index.md",
+    "line": 11,
+    "column": 12,
+    "message": "\\https://example.org/plugin is not a valid URL: first path segment in URL cannot contain colon",
+    "hint": "Fix the typo; a stray backslash or space is the usual cause.",
+    "target": "\\https://example.org/plugin"
+  },
+  {
     "rule": "content-todo",
     "severity": "warning",
     "file": "docs/notinnav/extra.md",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 
@@ -196,6 +197,11 @@ func fetchPage(ctx context.Context, c *fetch.Client, u, source string) *model.Pa
 		}
 	case strings.Contains(ct, "markdown") || strings.HasSuffix(strings.ToLower(mustParse(r.FinalURL).Path), ".md") || (strings.Contains(ct, "text/plain") && !looksHTML(r)):
 		pg = parse.Markdown(r.Body)
+		if tw := htmlTwin(r.FinalURL); tw != "" {
+			if hr := c.Get(ctx, tw); hr.OK() && looksHTML(hr) {
+				mergeHTMLTwin(pg, parse.HTML(hr.Body))
+			}
+		}
 	default:
 		pg = parse.HTML(r.Body)
 	}
@@ -209,6 +215,61 @@ func fetchPage(ctx context.Context, c *fetch.Client, u, source string) *model.Pa
 		pg.Aliases = append(pg.Aliases, u)
 	}
 	return pg
+}
+
+// htmlTwin returns the rendered page a markdown twin (page.md, dir/index.md)
+// stands for, or "" when u is not a markdown file.
+func htmlTwin(u string) string {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return ""
+	}
+	low := strings.ToLower(pu.Path)
+	var ext string
+	for _, e := range []string{".md", ".mdx"} {
+		if strings.HasSuffix(low, e) {
+			ext = e
+		}
+	}
+	if ext == "" {
+		return ""
+	}
+	p := pu.Path[:len(pu.Path)-len(ext)]
+	if strings.EqualFold(path.Base(p), "index") {
+		p = path.Dir(p) + "/"
+	}
+	tw := *pu
+	tw.Path, tw.RawPath, tw.RawQuery, tw.Fragment = p, "", "", ""
+	return tw.String()
+}
+
+// mergeHTMLTwin adds what only the rendered page knows to a page parsed from
+// its markdown twin. Readers follow links to the HTML page, whose heading ids
+// often differ from the markdown slugs (nested section ids, custom
+// slugifiers, ids set by templates), and whose title, description and site
+// navigation the markdown file may not carry. Line-level content (headings,
+// links, code) stays from the markdown, so findings keep their line numbers.
+func mergeHTMLTwin(md, h *model.Page) {
+	if h == nil || h.Err != "" {
+		return
+	}
+	if md.Anchors == nil {
+		md.Anchors = map[string]bool{}
+	}
+	for a := range h.Anchors {
+		md.Anchors[a] = true
+	}
+	if md.Title == "" {
+		md.Title = h.Title
+	}
+	if md.Description == "" {
+		md.Description = h.Description
+	}
+	for _, l := range h.Links {
+		if l.Nav {
+			md.Links = append(md.Links, l)
+		}
+	}
 }
 
 // mergeRedirects folds pages that redirected to the same final URL into one.

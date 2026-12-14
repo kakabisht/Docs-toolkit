@@ -28,7 +28,7 @@ Durations use Go syntax: `100ms`, `20s`, `5m`, `6h`.
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `base_url` | string | | live site for a local repo. Absolute links to it count as internal, and `agent-ready check` runs AFDocs against it. Flag: `--base-url` |
-| `content_dir` | string | auto-detect | content root inside the repo (the first of `content/en`, `content`, `src/content`, `docs` … that holds pages). Flag: `--content-dir` |
+| `content_dir` | string | auto-detect | content root inside the repo (the first of `content/en`, `content`, `src/content`, `docs` … that holds pages; on Hugo sites, the source of the module mount whose target is `content`, then `contentDir`). Flag: `--content-dir` |
 | `routes` | map | none | published path of a folder in the content root, for generators that set routes in code, such as Astro content collections: `blog: /blogs` serves `blog/post.md` at `/blogs/post`. The longest matching folder wins; a page with `url` front matter keeps it |
 | `static_dirs` | list | | extra folders searched for images and downloads, for example `[static, public]` |
 | `nav_file` | string | auto-detect | navigation source: `mkdocs.yml`, `SUMMARY.md`, `sidebars.json` or a YAML list, relative to the repo root |

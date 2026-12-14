@@ -61,7 +61,7 @@ func (s *Site) index() {
 			s.byPath[strings.ToLower(p.Path)] = p
 		}
 		for _, a := range p.Aliases {
-			s.aliases[s.keyFor(a)] = p
+			s.aliases[s.AliasKey(p, a)] = p
 		}
 	}
 }
@@ -325,6 +325,16 @@ func (s *Site) pageByRoute(route string) (*model.Page, bool) {
 		}
 	}
 	return nil, false
+}
+
+// AliasKey is the key an alias of p is served at. Hugo resolves a relative
+// alias against the folder above the page's URL, so "../cli" on
+// /docs/deployment/cli is /docs/cli and "old" on /docs/new is /docs/old.
+func (s *Site) AliasKey(p *model.Page, a string) string {
+	if s.Mode == Local && s.Generator == "hugo" && !strings.HasPrefix(a, "/") && !strings.Contains(a, "://") {
+		return RouteKey(path.Join(path.Dir(p.Key), a))
+	}
+	return s.keyFor(a)
 }
 
 func (s *Site) keyFor(ref string) string {

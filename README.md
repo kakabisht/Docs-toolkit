@@ -81,11 +81,16 @@ every setting with its default.
 published route. Links resolve the way readers follow them: relative to the file, to the
 site root, pretty URLs, and full URLs to `base_url`. Navigation comes from `mkdocs.yml`,
 `SUMMARY.md`, Docusaurus sidebars or the folder structure. Hugo, Docusaurus, MkDocs, Astro,
-Mintlify and Jekyll are detected, along with their include syntax.
+Mintlify and Jekyll are detected, along with their include syntax. On Hugo sites, the
+content root and routes follow the module mounts in the site config, so versioned docs
+mounted at `/docs/<version>` resolve, and relative `aliases` resolve against the page's URL.
 
 **Live sites.** docsbot reads `llms.txt`, the sitemaps listed in `robots.txt`, then follows
-internal links up to `--max-pages`. The HTTP client is polite: 100 ms between requests to
-a host, eight at a time, retries on `429` with `Retry-After`, and a six-hour disk cache.
+internal links up to `--max-pages`. When a page is read from its Markdown copy (`page.md`
+in `llms.txt`), docsbot also fetches the rendered page and takes its heading ids, title,
+description and site navigation from there, because those are what readers' links and the
+navigation actually point at. The HTTP client is polite: 100 ms between requests to a host,
+eight at a time, retries on `429` with `Retry-After`, and a six-hour disk cache.
 
 ## check
 

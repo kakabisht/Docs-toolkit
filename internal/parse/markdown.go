@@ -3,6 +3,7 @@ package parse
 
 import (
 	"bytes"
+	stdhtml "html"
 	"regexp"
 	"sort"
 	"strings"
@@ -40,6 +41,8 @@ var (
 	htmlTagRe    = regexp.MustCompile(`(?is)<(a|img)\b([^>]*)>`)
 	hrefAttrRe   = regexp.MustCompile(`(?i)\b(href|src)\s*=\s*["']([^"']*)["']`)
 	altAttrRe    = regexp.MustCompile(`(?i)\balt\s*=\s*["']([^"']*)["']`)
+	htmlH1Re     = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1>`)
+	anyTagRe     = regexp.MustCompile(`<[^>]*>`)
 	includeShort = regexp.MustCompile(`\{\{[<%]-?\s*(?:include|readfile)\s+(?:file=)?"([^"]+)"[^}]*[%>]\}\}`)
 	mdxImport    = regexp.MustCompile(`(?m)^import\s+[\w{}\s,*]+\s+from\s+['"]([^'"]+\.mdx?)['"]`)
 	snippetRe    = regexp.MustCompile(`(?m)^\s*-{2}8<-{2}\s+["']([^"']+)["']`)
@@ -89,6 +92,12 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 		line, col := lines.of(pos), lines.col(pos)
 		for _, m := range htmlIDAttr.FindAllStringSubmatch(raw, -1) {
 			p.Anchors[m[1]] = true
+		}
+		// a page title written as raw HTML (<h1 class="...">Title</h1>)
+		if p.Title == "" {
+			if m := htmlH1Re.FindStringSubmatch(raw); m != nil {
+				p.Title = stdhtml.UnescapeString(strings.Join(strings.Fields(anyTagRe.ReplaceAllString(m[1], " ")), " "))
+			}
 		}
 		seen := map[string]bool{}
 		for _, m := range htmlTagRe.FindAllStringSubmatch(raw, -1) {
