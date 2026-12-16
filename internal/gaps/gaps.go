@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/kakabisht/Docs-toolkit/internal/gitref"
 )
 
 // Page is one documentation page as the gap finder needs it.
@@ -209,7 +211,12 @@ var hunkRe = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
 // changed (same name, other default) and removed (the name is gone from the
 // code). Removed items are returned with their old file and line.
 func Diff(root, ref string, current []Item) (map[string]*Change, []Item, error) {
-	cmd := exec.Command("git", "-C", root, "diff", "--unified=0", "--no-color", "--no-ext-diff", ref, "--")
+	// ref may come from an MCP client: git gets the commit id, never ref
+	id, err := gitref.Resolve(root, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.Command("git", "-C", root, "diff", "--unified=0", "--no-color", "--no-ext-diff", id, "--")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

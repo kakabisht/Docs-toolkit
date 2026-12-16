@@ -174,6 +174,7 @@ type auditor struct {
 // Run audits a local or live docs set.
 func Run(s *crawl.Site, opt Options) *Report {
 	opt.Defaults()
+	s = s.Published() // drafts are not published: they are not audited
 	a := &auditor{s: s, opt: opt, g: opt.Graph, types: map[string]string{}, rank: map[string]float64{},
 		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights}}
 	if a.g == nil {
@@ -343,6 +344,11 @@ func (a *auditor) clicks(start string) map[string]int {
 	// a navigation menu is on every page: top-level entries are one click away
 	d[start] = 0
 	queue := []string{start}
+	// with a sidebar that shows a whole section on each of its pages (Docsy
+	// without sidebar_menu_compact), reaching one page of a section puts every
+	// other page of it one click further
+	section := map[string]int{} // page key -> top-level menu entry
+	var members [][]string
 	if nav := a.s.Nav; nav != nil {
 		for _, e := range nav.Entries {
 			a.topLevel(e, func(k string) {
@@ -351,12 +357,35 @@ func (a *auditor) clicks(start string) map[string]int {
 					queue = append(queue, k)
 				}
 			})
+			if !nav.EveryPage {
+				continue
+			}
+			// the sidebar shows the page's top-level section; the home page
+			// is not in one, so each of its children is a section of its own
+			sections := []*crawl.NavEntry{e}
+			if e.Key == start {
+				sections = e.Children
+			}
+			for _, sec := range sections {
+				var keys []string
+				collect(sec, &keys)
+				for _, k := range keys {
+					section[k] = len(members)
+				}
+				members = append(members, keys)
+			}
 		}
 	}
+	opened := map[int]bool{}
 	for len(queue) > 0 {
 		x := queue[0]
 		queue = queue[1:]
-		for _, y := range adj[x] {
+		next := adj[x]
+		if i, ok := section[x]; ok && !opened[i] {
+			opened[i] = true
+			next = append(append([]string(nil), next...), members[i]...)
+		}
+		for _, y := range next {
 			if v, ok := d[y]; ok && v == -1 {
 				d[y] = d[x] + 1
 				queue = append(queue, y)
@@ -364,6 +393,16 @@ func (a *auditor) clicks(start string) map[string]int {
 		}
 	}
 	return d
+}
+
+// collect appends the page keys of e and everything under it.
+func collect(e *crawl.NavEntry, keys *[]string) {
+	if e.Key != "" && !e.Missing {
+		*keys = append(*keys, e.Key)
+	}
+	for _, c := range e.Children {
+		collect(c, keys)
+	}
 }
 
 // topLevel calls f for the first page reachable in each top-level menu

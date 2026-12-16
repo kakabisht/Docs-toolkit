@@ -33,6 +33,15 @@
     "target": "snippets/missing.md"
   },
   {
+    "rule": "content-todo-mention",
+    "severity": "info",
+    "file": "docs/guide/configure.md",
+    "line": 23,
+    "message": "Mentions \"TODO\" in running text: probably about a TODO, not a leftover one",
+    "hint": "Check it isn't a marker left in by mistake. If these are noise, turn the rule off in check.rules.",
+    "target": "TODO"
+  },
+  {
     "rule": "tag-alias",
     "severity": "warning",
     "file": "docs/guide/install.md",
@@ -85,7 +94,7 @@
     "line": 25,
     "column": 1,
     "message": "Image has no alt text",
-    "hint": "Describe what the image shows, for screen readers and agents.",
+    "hint": "Describe what the image shows, for screen readers and agents. For a decorative image, set alt=\"\" in HTML.",
     "target": "../img/logo.png"
   },
   {
@@ -249,7 +258,7 @@
     "severity": "warning",
     "file": "docs/ref/api.mdx",
     "line": 1,
-    "message": "Title \"CLI reference\" is also used by docs/ref/cli.md",
+    "message": "Title \"CLI reference\" is used by 2 pages: this one and docs/ref/cli.md",
     "hint": "Make titles specific so readers, search and agents can tell the pages apart."
   },
   {
@@ -269,14 +278,6 @@
     "message": "Links to a page or file that does not exist: /ref/nope/",
     "hint": "Fix the path, or remove the link if the page was deleted.",
     "target": "/ref/nope/"
-  },
-  {
-    "rule": "title-duplicate",
-    "severity": "warning",
-    "file": "docs/ref/cli.md",
-    "line": 1,
-    "message": "Title \"CLI reference\" is also used by docs/ref/api.mdx",
-    "hint": "Make titles specific so readers, search and agents can tell the pages apart."
   },
   {
     "rule": "frontmatter-schema",

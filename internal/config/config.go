@@ -30,6 +30,12 @@ type Config struct {
 	Vocabulary   string   `yaml:"vocabulary"`     // controlled vocabulary and alias file
 	Include      []string `yaml:"include"`        // glob patterns of pages to keep
 	Exclude      []string `yaml:"exclude"`        // glob patterns of pages to drop
+	// IncludeDirs are folders, relative to the repository root, searched for
+	// included files (include shortcodes, snippets) after the usual places.
+	IncludeDirs []string `yaml:"include_dirs"`
+	// IncludeShortcodes maps project shortcodes that wrap an include to the
+	// file they include, looked up as an include shortcode's argument is.
+	IncludeShortcodes map[string]string `yaml:"include_shortcodes"`
 
 	MaxPages    int           `yaml:"max_pages"`
 	Follow      *bool         `yaml:"follow"` // follow internal links beyond llms.txt and sitemap (live mode)
@@ -102,7 +108,33 @@ type LinksConfig struct {
 	ExternalAnchors bool     `yaml:"external_anchors"` // also verify #fragments on external pages
 	FailOn          []string `yaml:"fail_on"`          // problems that fail the run
 	MaxRedirects    int      `yaml:"max_redirects"`
-	ExternalPerHost int      `yaml:"external_per_host"` // concurrent requests per external host
+	ExternalPerHost int      `yaml:"external_per_host"` // concurrent requests per host
+	// IgnoreFragments are regexes of #fragments never checked: anchors that
+	// a script adds in the browser.
+	IgnoreFragments []string `yaml:"ignore_fragments"`
+	// Rewrite changes links before they are resolved, as a site's link render
+	// hook does.
+	Rewrite []LinkRewrite `yaml:"rewrite"`
+	// SkipPages are globs of pages whose links the project doesn't maintain:
+	// their link findings are reported as info.
+	SkipPages []string `yaml:"skip_pages"`
+	// ProjectPolicy reads the project's own link-check configuration (lychee
+	// exclude and exclude_path, link_check_exclude_path front matter). Default true.
+	ProjectPolicy *bool `yaml:"project_policy"`
+	// Relative says how a relative link that is not a file path resolves:
+	// "file" (default) from the source file's folder first, then from the
+	// published page; "url" from the published page first, as a browser does
+	// when the site's link render hook leaves relative links alone. Hugo
+	// publishes page.md at page/, so there ../ is the page's own section.
+	Relative string `yaml:"relative"`
+}
+
+// LinkRewrite is one link rewrite: a regex and its replacement ($1 for
+// groups), applied to the pages matching Pages (all pages when empty).
+type LinkRewrite struct {
+	Match   string   `yaml:"match"`
+	Replace string   `yaml:"replace"`
+	Pages   []string `yaml:"pages"`
 }
 
 // AuditConfig tunes the structure and findability audit, and agent readiness.
@@ -214,6 +246,11 @@ func Load(path string, searchDirs ...string) (Config, error) {
 
 // FollowLinks reports whether the live crawler should follow internal links.
 func (c Config) FollowLinks() bool { return c.Follow == nil || *c.Follow }
+
+// UseProjectPolicy reports whether the project's own link-check configuration is read.
+func (c Config) UseProjectPolicy() bool {
+	return c.Links.ProjectPolicy == nil || *c.Links.ProjectPolicy
+}
 
 // CheckExternal reports whether external URLs are checked.
 func (c Config) CheckExternal() bool { return c.Links.External == nil || *c.Links.External }

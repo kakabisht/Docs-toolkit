@@ -244,4 +244,18 @@ func TestSince(t *testing.T) {
 	if _, err := Find(Options{Root: dir, Since: "no-such-ref", Pages: pages(t, dir)}); err == nil {
 		t.Error("a bad ref was accepted")
 	}
+	// since comes from MCP clients: git must not read it as an option
+	victim := filepath.Join(t.TempDir(), "victim")
+	os.WriteFile(victim, []byte("keep\n"), 0o644)
+	for _, since := range []string{"--output=" + victim, "--output=pwned"} {
+		if _, err := Find(Options{Root: dir, Since: since, Pages: pages(t, dir)}); err == nil {
+			t.Errorf("since %q was accepted", since)
+		}
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep\n" {
+		t.Errorf("git diff wrote %s: %q", victim, b)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "pwned")); err == nil {
+		t.Error("git diff wrote pwned in the repository")
+	}
 }

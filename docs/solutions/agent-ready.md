@@ -30,12 +30,30 @@ The score combines two sets of checks:
   internal links, titles, descriptions, heading structure, page size, code block languages
   and link text.
 
+On a live site, docsbot follows the `llms.txt` files that the top-level one links to on the
+same host, up to three levels and 200 files. Coverage counts the pages listed in all of
+them, and the `llms-txt` check counts distinct pages, nested indexes and links to other
+sites separately. A page and its `.md` copy count once. Page size is the text of the page's
+main content, not its HTML bytes. Only code blocks that can declare a language are counted:
+fenced blocks and `<pre>` elements, the same ones `check` reports. URLs that answer with
+JSON, XML, a PDF or an image are left out of the pages.
+
+Some sites generate `llms.txt` at build time, so the repository has none. When you check a
+repository with `--site` and it has no `llms.txt`, docsbot reads the one the live site serves
+at `/llms.txt` and adds a warning that says so. A response that is HTML, such as a site that
+answers every path with its app, doesn't count as an `llms.txt`.
+
 Without Node, run with `--afdocs off` to get docsbot's checks alone.
+
+AFDocs' `markdown-partially-discoverable` diagnostic can say that HTML pages carry no
+`llms.txt` directive even when AFDocs' own `llms-txt-directive-html` check found one on most
+pages. docsbot leaves that diagnostic out and says so in the report's warnings.
 
 ### Sampling
 
 AFDocs' page-level checks run on a sample of pages spread across the top-level sections,
-50 by default. The same site always gives the same sample, so scores are comparable between
+50 by default. Sections get slots in proportion to their size first; leftover slots go to
+sections that have none, so many one-page sections can't crowd out the big ones. The same site always gives the same sample, so scores are comparable between
 runs. A report is labelled **audit** when every page was checked and **indicative** when it
 used a sample. To check every page:
 

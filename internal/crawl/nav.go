@@ -15,10 +15,14 @@ import (
 
 // Nav is the navigation tree of a local docs set.
 type Nav struct {
-	Source   string      `json:"source"`   // file the nav came from, or "directory"
-	Explicit bool        `json:"explicit"` // false when inferred from folders
-	Entries  []*NavEntry `json:"entries"`
-	inNav    map[string]bool
+	Source   string `json:"source"`   // file the nav came from, or "directory"
+	Explicit bool   `json:"explicit"` // false when inferred from folders
+	// EveryPage is set when each page shows its whole top-level section of
+	// the menu, not only its own branch (Docsy without sidebar_menu_compact):
+	// every page of a section is then one click from any other.
+	EveryPage bool        `json:"every_page,omitempty"`
+	Entries   []*NavEntry `json:"entries"`
+	inNav     map[string]bool
 }
 
 // NavEntry is one navigation item.
@@ -80,6 +84,7 @@ func (s *Site) loadNav(navFile string) {
 	}
 	if s.Nav == nil {
 		s.Nav = s.directoryNav()
+		s.Nav.EveryPage = s.docsyFull
 	}
 	s.Nav.inNav = map[string]bool{}
 	s.Nav.Walk(func(e *NavEntry, _ int, _ *NavEntry) {
@@ -273,6 +278,9 @@ func (s *Site) directoryNav() *Nav {
 			continue
 		}
 		d := path.Dir(p.Path)
+		if s.docsy && fmBool(p, "toc_hide") {
+			continue // Docsy leaves it out of the sidebar
+		}
 		if IsIndexFile(p.Path) {
 			byDir[d] = &NavEntry{Title: p.Title, Key: p.Key, File: p.RepoPath}
 			dirs = append(dirs, d)
@@ -303,14 +311,19 @@ func (s *Site) directoryNav() *Nav {
 		attach(byDir[d], parentOf(d))
 	}
 	for _, p := range s.Pages {
-		if p.Path == "" || IsIndexFile(p.Path) {
+		if p.Path == "" || IsIndexFile(p.Path) || (s.docsy && fmBool(p, "toc_hide")) {
 			continue
 		}
 		e := &NavEntry{Title: p.Title, Key: p.Key, File: p.RepoPath}
 		if parent, ok := byDir[path.Dir(p.Path)]; ok {
 			attach(e, parent)
+		} else if parent := parentOf(path.Dir(p.Path)); parent != nil && s.Generator == "hugo" {
+			// Hugo: a folder without an _index.md is not a section, so its
+			// pages belong to the nearest section above it, and Docsy's
+			// sidebar lists them there
+			attach(e, parent)
 		}
-		// pages in folders without an index get no listing in most generators
+		// in most other generators, pages in folders without an index get no listing
 	}
 	return nav
 }

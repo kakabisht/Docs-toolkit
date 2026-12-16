@@ -303,8 +303,8 @@ func (a *auditor) crossLinking() {
 	in := map[string]map[string]bool{}
 	linked := map[[2]string]bool{}
 	for _, e := range a.g.Edges {
-		if e.Type != kg.ELinksTo || e.Broken {
-			continue
+		if e.Type != kg.ELinksTo || e.Broken || strings.HasPrefix(e.Span, "generated:") {
+			continue // a list the generator writes is not cross-linking
 		}
 		f, t := pageKey(e.From), pageKey(e.To)
 		if f == "" || t == "" || f == t {
@@ -329,13 +329,22 @@ func (a *auditor) crossLinking() {
 		}
 		d.item(p, 0, 0.25, fmt.Sprintf("Only %d other page%s here in the content", len(in[p.Key]), map[bool]string{true: " links", false: "s link"}[len(in[p.Key]) == 1]), "Link to it where readers need it.")
 	}
+	// pairs that overlap are reported under duplication ("keep one copy"):
+	// linking two copies isn't the fix
+	overlap := map[[2]string]bool{}
+	for _, e := range a.g.Edges {
+		if e.Type == kg.EOverlaps {
+			f, t := pageKey(e.From), pageKey(e.To)
+			overlap[[2]string{f, t}], overlap[[2]string{t, f}] = true, true
+		}
+	}
 	sugg := 0
 	for _, e := range a.g.Edges {
 		if e.Type != kg.ERelated {
 			continue
 		}
 		f, t := pageKey(e.From), pageKey(e.To)
-		if linked[[2]string{f, t}] {
+		if linked[[2]string{f, t}] || overlap[[2]string{f, t}] {
 			continue
 		}
 		sugg++
@@ -357,6 +366,9 @@ func (a *auditor) agentSummary() {
 			long++
 		}
 		for _, c := range p.CodeBlocks {
+			if !c.Taggable() {
+				continue
+			}
 			code++
 			if c.Lang != "" {
 				codeLang++

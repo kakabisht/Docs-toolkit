@@ -12,6 +12,7 @@ import (
 func run(t *testing.T, args ...string) (int, string) {
 	t.Helper()
 	gf = globalFlags{}
+	t.Cleanup(func() { gf = globalFlags{} }) // later tests that don't use run must not see these flags
 	root := newRoot()
 	var out bytes.Buffer
 	tmp := filepath.Join(t.TempDir(), "out")

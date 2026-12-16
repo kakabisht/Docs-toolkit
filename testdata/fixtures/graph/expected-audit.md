@@ -158,7 +158,7 @@ _How it is scored:_ Share of page URLs that are lower case, use hyphens (not und
 | Search tasks | 83 | 2 | 5 of 6 (83%) queries find an answer in the top 3; 3 of 4 (75%) tasks pass every query |
 | Query log coverage | 88 | 1 | 4 distinct searches, 68 of 77 (88%) of all searches matched; 1 gaps |
 | Metadata for discovery | 46 | 1 | titles, descriptions and tags checked on 8 pages |
-| Cross-linking | 14 | 1 | 1 of 7 (14%) pages have two or more inbound content links; 1 similar pairs don't link |
+| Cross-linking | 14 | 1 | 1 of 7 (14%) pages have two or more inbound content links; 0 similar pairs don't link |
 
 ### Click paths
 
@@ -205,7 +205,7 @@ _How it is scored:_ Mean per page of three checks: a description of 50 to 160 ch
 
 _How it is scored:_ Share of pages with at least two content links from other pages (the entry page and landing pages excepted). Similar pages that don't link to each other are listed as suggestions; similarity is inferred.
 
-7 items:
+6 items:
 
 - `docs/glossary.md` Only 0 other pages link here in the content
 - `docs/install.md` Only 1 other page links here in the content
@@ -213,7 +213,6 @@ _How it is scored:_ Share of pages with at least two content links from other pa
 - `docs/reference/cli.md` Only 1 other page links here in the content
 - `docs/reference/config.md` Only 0 other pages link here in the content
 - `docs/troubleshoot.md` Only 0 other pages link here in the content
-- `docs/install.md` Suggestion: link to /old-install (similar content, cosine 0.61 over title, headings and text; shared terms: install, lumen, next, workspace, binary)
 
 ## Tasks
 

@@ -19,9 +19,29 @@ type Link struct {
 	Section string `json:"section,omitempty"` // anchor of the heading the link sits under
 	Image   bool   `json:"image,omitempty"`
 	Nav     bool   `json:"nav,omitempty"` // site navigation (header, sidebar, footer), not page content
+	// Decorative is set for an image whose alt attribute is present and
+	// empty (alt=""): WCAG's way to mark an image that carries no meaning.
+	Decorative bool `json:"decorative,omitempty"`
+	// Generated is set for a link the site generator writes into the page,
+	// such as the list of child pages on a Docsy section index. It is always
+	// valid, so it is not checked, but it counts for orphans, dead ends and
+	// click depth.
+	Generated bool `json:"generated,omitempty"`
+	// Conditional is set for a link written inside a template {{ if }} or
+	// {{ with }} block of an included file (Hugo include partials take
+	// parameters): whether it renders depends on the including page.
+	Conditional bool `json:"conditional,omitempty"`
 	// FromModule is set for MDX imports, whose relative links resolve from the
 	// partial's own folder; inlined includes resolve from the including page.
 	FromModule bool `json:"-"`
+}
+
+// Suppression turns a rule off for a range of lines, from a comment in the
+// page such as <!-- markdownlint-disable MD001 -->.
+type Suppression struct {
+	Rule string // docsbot rule ID
+	From int    // first line
+	To   int    // last line; 0 means the end of the file
 }
 
 // CodeBlock is a fenced or <pre> code block.
@@ -30,8 +50,12 @@ type CodeBlock struct {
 	Lines   int    `json:"lines"`
 	Line    int    `json:"line,omitempty"`
 	Content string `json:"-"`
-	Fenced  bool   `json:"fenced,omitempty"` // fenced or delimited, so a language can be declared
+	Fenced  bool   `json:"fenced,omitempty"` // fenced, delimited or <pre>, so a language can be declared
 }
+
+// Taggable reports whether the block can declare a language. Indented
+// Markdown code can't; check, audit and agent-ready count only blocks that can.
+func (c CodeBlock) Taggable() bool { return c.Fenced }
 
 // Include is a file pulled into a page (include shortcode, MDX import, AsciiDoc include::).
 type Include struct {
@@ -52,6 +76,7 @@ type Paragraph struct {
 	Text    string `json:"text"`
 	Line    int    `json:"line,omitempty"`
 	Section string `json:"section,omitempty"`
+	From    string `json:"from,omitempty"` // file the paragraph was written in, when it came from an include
 }
 
 // Page is one parsed docs page, from a live site or a local repo.
@@ -60,6 +85,7 @@ type Page struct {
 	URL         string          `json:"url,omitempty"`  // absolute URL, when known
 	Path        string          `json:"path,omitempty"` // file path relative to the content root (local mode)
 	Title       string          `json:"title"`
+	HTMLTitle   string          `json:"html_title,omitempty"` // the <title> element of an HTML page, which Title (the H1) may differ from
 	Description string          `json:"description,omitempty"`
 	Format      string          `json:"format"` // markdown | html
 	Headings    []Heading       `json:"headings"`
@@ -67,7 +93,7 @@ type Page struct {
 	Links       []Link          `json:"links"`
 	CodeBlocks  []CodeBlock     `json:"code_blocks"`
 	Words       int             `json:"words"`
-	Chars       int             `json:"chars"`
+	Chars       int             `json:"chars"` // characters of content: the source of Markdown, the main text of HTML
 	Status      int             `json:"status,omitempty"`
 	FinalURL    string          `json:"final_url,omitempty"`
 	Source      string          `json:"source"` // llms.txt | sitemap | crawl | local
@@ -95,6 +121,18 @@ type Page struct {
 	Lists          []List         `json:"-"`
 	Tables         int            `json:"-"`
 	Raw            []byte         `json:"-"`
+	// Suppress lists the rules that comments in the page turn off, and where.
+	Suppress []Suppression `json:"-"`
+}
+
+// Suppressed reports whether a comment in the page turns rule off at line.
+func (p *Page) Suppressed(rule string, line int) bool {
+	for _, s := range p.Suppress {
+		if s.Rule == rule && line >= s.From && (s.To == 0 || line <= s.To) {
+			return true
+		}
+	}
+	return false
 }
 
 // List is a bulleted or numbered list.
@@ -112,5 +150,12 @@ type LLMSTxt struct {
 	Location string   `json:"location"`
 	Found    bool     `json:"found"`
 	Size     int      `json:"size"`
-	Links    []string `json:"links"` // hrefs listed in the file
+	Links    []string `json:"links"` // pages listed in the file and in the llms.txt indexes it links to
+	// Indexes are the nested llms.txt files that were followed (live mode).
+	Indexes []string `json:"indexes,omitempty"`
+	// Pages and External count Links by what they point to: distinct pages of
+	// the site (a page and its .md copy count once) and other sites. Set when
+	// the graph is built.
+	Pages    int `json:"pages,omitempty"`
+	External int `json:"external,omitempty"`
 }

@@ -25,19 +25,22 @@ import (
 
 // Options configures a run.
 type Options struct {
-	Policy         finding.Policy
-	Filter         map[string]bool // report only on these files (--changed-only, single file)
-	Offline        bool            // skip external URLs
-	Client         *fetch.Client
-	IgnoreURLs     []*regexp.Regexp // external URLs never fetched (added to the built-in list)
-	IgnoreHrefs    []*regexp.Regexp // raw hrefs skipped entirely
-	ExternalAnchor bool             // also check #fragments on external HTML pages
-	Schema         *jsonschema.Schema
-	Vocab          *vocab.Vocab
-	TodoPatterns   []*regexp.Regexp
-	EntryKeys      []string // pages that are allowed to have no inbound links (home page)
-	CheckLocalhost bool     // check localhost URLs too (staging sites, tests)
-	Progress       func(done, total int)
+	Policy      finding.Policy
+	Filter      map[string]bool // report only on these files (--changed-only, single file)
+	Offline     bool            // skip external URLs
+	Client      *fetch.Client
+	IgnoreURLs  []*regexp.Regexp // external URLs never fetched (added to the built-in list)
+	IgnoreHrefs []*regexp.Regexp // raw hrefs skipped entirely
+	// IgnoreFragments are #fragments never checked, on internal or external
+	// links: anchors a script adds in the browser (#type-, #tab-).
+	IgnoreFragments []*regexp.Regexp
+	ExternalAnchor  bool // also check #fragments on external HTML pages
+	Schema          *jsonschema.Schema
+	Vocab           *vocab.Vocab
+	TodoPatterns    []*regexp.Regexp
+	EntryKeys       []string // pages that are allowed to have no inbound links (home page)
+	CheckLocalhost  bool     // check localhost URLs too (staging sites, tests)
+	Progress        func(done, total int)
 }
 
 // DefaultIgnoreURLs are hosts that never resolve publicly: localhost,
@@ -64,13 +67,122 @@ func Run(ctx context.Context, s *crawl.Site, opt Options) []finding.Finding {
 	if s.Only != "" && e.Filter == nil {
 		e.Filter = map[string]bool{s.Only: true}
 	}
-	c := &checker{s: s, opt: opt, e: e, inbound: map[string]bool{}, external: map[string][]extRef{}}
+	c := &checker{s: s, opt: opt, e: e, inbound: map[string]bool{}, external: map[string][]extRef{}, conditional: map[fileLine]bool{}}
 	c.links(ctx)
 	c.navigation()
 	c.structure()
 	c.metadata()
 	c.drafts()
+	e.Findings = suppressed(e.Findings, s.Pages)
+	e.Findings = c.policy(e.Findings)
+	e.Findings = c.conditionals(e.Findings)
+	e.Findings = sitewide(e.Findings, len(s.Pages))
 	return e.Result()
+}
+
+// suppressed drops findings that a comment in the page turns off, such as
+// <!-- markdownlint-disable heading-increment --> for heading-skipped-level.
+func suppressed(fs []finding.Finding, pages []*model.Page) []finding.Finding {
+	byFile := map[string]*model.Page{}
+	for _, p := range pages {
+		if len(p.Suppress) > 0 {
+			byFile[fileOf(p)] = p
+		}
+	}
+	if len(byFile) == 0 {
+		return fs
+	}
+	out := fs[:0]
+	for _, f := range fs {
+		if p := byFile[f.File]; p != nil && p.Suppressed(f.Rule, f.Line) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// policy reports link findings on pages the project's own link checker skips
+// (old blog posts, for example) as info, and says so in the message, so they
+// are listed apart from the rest and don't fail the run.
+func (c *checker) policy(fs []finding.Finding) []finding.Finding {
+	if c.s.Policy == nil {
+		return fs
+	}
+	skip := map[string]string{}
+	for _, p := range c.s.Pages {
+		if src := c.s.Policy.SkipsPage(p); src != "" {
+			skip[fileOf(p)] = src
+		}
+	}
+	for i := range fs {
+		if src, ok := skip[fs[i].File]; ok && linkRule(fs[i].Rule) {
+			fs[i].Severity = finding.Info
+			fs[i].Message += " (the project's link checker skips this page: " + src + ")"
+		}
+	}
+	return fs
+}
+
+// conditionals reports link findings on links written inside a template
+// {{ if }} or {{ with }} block of an included file as info: docsbot doesn't
+// evaluate the condition, so the link may not render on the page it fails on.
+func (c *checker) conditionals(fs []finding.Finding) []finding.Finding {
+	for i := range fs {
+		if c.conditional[fileLine{fs[i].File, fs[i].Line}] && linkRule(fs[i].Rule) && fs[i].Severity != finding.Info {
+			fs[i].Severity = finding.Info
+			fs[i].Message += " (written inside a template {{ if }} or {{ with }} block of this included file: it may not render on every page that includes it)"
+		}
+	}
+	return fs
+}
+
+func (c *checker) ignoredFragment(f string) bool {
+	for _, re := range c.opt.IgnoreFragments {
+		if re.MatchString(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// sitewide folds a link finding that repeats on at least half the pages (and
+// on five or more) into one, on the first of them, with the page count. Such a
+// link is in the site's header, footer or sidebar, so it is fixed once.
+func sitewide(fs []finding.Finding, pages int) []finding.Finding {
+	least := max(5, (pages+1)/2)
+	type key struct{ rule, target, msg string }
+	files := map[key]map[string]bool{}
+	for _, f := range fs {
+		if !linkRule(f.Rule) || f.Target == "" {
+			continue
+		}
+		k := key{f.Rule, f.Target, f.Message}
+		if files[k] == nil {
+			files[k] = map[string]bool{}
+		}
+		files[k][f.File] = true
+	}
+	finding.Sort(fs)
+	out := fs[:0:0]
+	done := map[key]bool{}
+	for _, f := range fs {
+		k := key{f.Rule, f.Target, f.Message}
+		if n := len(files[k]); linkRule(f.Rule) && f.Target != "" && n >= least {
+			if done[k] {
+				continue
+			}
+			done[k] = true
+			f.Message = fmt.Sprintf("%s (on %d of %d pages)", f.Message, n, pages)
+			f.Hint = strings.TrimSpace(f.Hint + " The link is on most pages, so it is probably in the site's header, footer or sidebar: fix it once in the template.")
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func linkRule(id string) bool {
+	return strings.HasPrefix(id, "link-") || strings.HasPrefix(id, "image-")
 }
 
 type extRef struct {
@@ -88,6 +200,14 @@ type checker struct {
 	e        *finding.Emitter
 	inbound  map[string]bool
 	external map[string][]extRef
+	// links written inside a template conditional of an included file, by
+	// file and line
+	conditional map[fileLine]bool
+}
+
+type fileLine struct {
+	file string
+	line int
 }
 
 // fileOf is the location a page's findings are reported against.
@@ -134,9 +254,10 @@ func (c *checker) links(ctx context.Context) {
 			continue
 		}
 		for _, l := range p.Links {
-			if l.Nav {
-				// Site navigation is not checked, but a page the navigation
-				// links to is not an orphan.
+			if l.Nav || l.Generated {
+				// Site navigation and the lists a generator writes (Docsy
+				// section pages) are not checked, but a page they link to
+				// is not an orphan.
 				if t := s.Resolve(p, l.Href); t.Kind == crawl.KindInternal && t.Page != nil && t.Page.Key != p.Key {
 					c.inbound[t.Page.Key] = true
 				}
@@ -150,6 +271,9 @@ func (c *checker) links(ctx context.Context) {
 				// including page, as readers see them; MDX imports resolve from
 				// the partial's own folder, as Docusaurus does.
 				file = l.From
+				if l.Conditional {
+					c.conditional[fileLine{file, l.Line}] = true
+				}
 				if l.FromModule {
 					rel, err := filepath.Rel(s.Content, l.From)
 					if err != nil {
@@ -230,10 +354,20 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 	if c.ignoredHref(href) {
 		return
 	}
-	if l.Image && strings.TrimSpace(l.Text) == "" {
-		c.e.Add("image-missing-alt", file, l.Line, l.Column, href, "Image has no alt text", "Describe what the image shows, for screen readers and agents.")
+	if l.Image && strings.TrimSpace(l.Text) == "" && !l.Decorative {
+		c.e.Add("image-missing-alt", file, l.Line, l.Column, href, "Image has no alt text", "Describe what the image shows, for screen readers and agents. For a decorative image, set alt=\"\" in HTML.")
 	}
 	t := s.Resolve(from, href)
+	if s.Policy != nil && s.Policy.SkipsLink(linkForms(s, href, t)...) {
+		// the project's link checker never checks this link; it still links
+		if t.Page != nil && t.Page.Key != p.Key {
+			c.inbound[t.Page.Key] = true
+		}
+		return
+	}
+	if t.Fragment != "" && c.ignoredFragment(t.Fragment) {
+		t.Fragment = ""
+	}
 	missingRule, caseRule := "link-missing-file", "link-case-mismatch"
 	if l.Image {
 		missingRule, caseRule = "image-missing", "image-case-mismatch"
@@ -284,6 +418,33 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 		}
 		c.external[t.URL] = append(c.external[t.URL], extRef{file, l.Line, l.Column, href, t.Fragment, l.Image, false})
 	}
+}
+
+// linkForms are the ways a project's link-check exclusions may name a link:
+// as written, as the route and fragment it resolves to, and as a full URL.
+func linkForms(s *crawl.Site, href string, t crawl.Target) []string {
+	forms := []string{href}
+	switch t.Kind {
+	case crawl.KindInternal, crawl.KindAsset, crawl.KindAnchor:
+		k := t.Key
+		if t.Page != nil {
+			k = t.Page.Key
+		}
+		if t.Fragment != "" {
+			k += "#" + t.Fragment
+		}
+		forms = append(forms, k)
+		if s.Base != nil {
+			forms = append(forms, strings.TrimSuffix(s.Base.String(), "/")+k)
+		}
+	case crawl.KindExternal:
+		u := t.URL
+		if t.Fragment != "" {
+			u += "#" + t.Fragment
+		}
+		forms = append(forms, u)
+	}
+	return forms
 }
 
 func hasAnchor(anchors map[string]bool, frag string) bool {
@@ -368,13 +529,14 @@ func (c *checker) checkExternal(ctx context.Context) {
 	if c.opt.ExternalAnchor {
 		for _, u := range urls {
 			for _, r := range c.external[u] {
-				if r.fragment != "" && !r.internal && checkableFragment(r.fragment) {
+				if r.fragment != "" && !r.internal && checkableFragment(u, r.fragment) && !c.ignoredFragment(r.fragment) {
 					needBody[u] = true
 				}
 			}
 		}
 	}
 	results := make([]*fetch.Response, len(urls))
+	raws := make([]*fetch.Response, len(urls)) // GitHub: the raw Markdown a page's anchors come from
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	done := 0
@@ -384,9 +546,16 @@ func (c *checker) checkExternal(ctx context.Context) {
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				if needBody[urls[i]] {
+				switch raw, gh := githubRaw(urls[i]); {
+				case needBody[urls[i]] && gh:
+					// GitHub adds heading ids in the browser: read them from the Markdown
+					results[i] = c.opt.Client.Check(ctx, urls[i])
+					if raw != "" && results[i].OK() {
+						raws[i] = c.opt.Client.Get(ctx, raw)
+					}
+				case needBody[urls[i]]:
 					results[i] = c.opt.Client.Get(ctx, urls[i])
-				} else {
+				default:
 					results[i] = c.opt.Client.Check(ctx, urls[i])
 				}
 				mu.Lock()
@@ -413,7 +582,11 @@ func (c *checker) checkExternal(ctx context.Context) {
 			continue
 		}
 		var anchors map[string]bool
-		if needBody[u] && r.OK() && strings.Contains(strings.ToLower(r.ContentType), "html") {
+		if _, gh := githubRaw(u); gh {
+			if rr := raws[i]; rr != nil && rr.OK() {
+				anchors = githubAnchors(rr.Body)
+			}
+		} else if needBody[u] && r.OK() && strings.Contains(strings.ToLower(r.ContentType), "html") {
 			anchors = parse.HTML(r.Body).Anchors
 		}
 		for _, ref := range c.external[u] {
@@ -422,9 +595,24 @@ func (c *checker) checkExternal(ctx context.Context) {
 	}
 }
 
-func checkableFragment(f string) bool {
-	// line anchors and generated ids on code hosts are added by scripts
-	return !regexp.MustCompile(`^(L\d+|issuecomment-|diff-|:~:)`).MatchString(f)
+// codeHostFragment matches line anchors and generated ids that code hosts
+// add with scripts.
+var codeHostFragment = regexp.MustCompile(`^(L\d+|issuecomment-|diff-|:~:)`)
+
+// checkableFragment reports whether a fragment on external URL u names an
+// element that can be looked for. Fragments that hold an app's state
+// (#config=..., #heading=h.x, #/route, #!/route) are not element ids, and
+// GitHub's #readme is the README box on a repository page.
+func checkableFragment(u, f string) bool {
+	if codeHostFragment.MatchString(f) || strings.ContainsAny(f, "=&") || strings.HasPrefix(f, "/") || strings.HasPrefix(f, "!") {
+		return false
+	}
+	if f == "readme" {
+		if _, gh := githubRaw(u); gh {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[string]bool) {
@@ -467,7 +655,7 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 			}
 			add("link-external-redirect", msg, "Update the link to the final URL.")
 		}
-		if anchors != nil && ref.fragment != "" && checkableFragment(ref.fragment) && !hasAnchor(anchors, ref.fragment) {
+		if anchors != nil && ref.fragment != "" && checkableFragment(u, ref.fragment) && !c.ignoredFragment(ref.fragment) && !hasAnchor(anchors, ref.fragment) {
 			add("link-external-anchor", fmt.Sprintf("%s has no element with id %q", u, ref.fragment), "The section may have been renamed; anchors added by scripts can't be seen.")
 		}
 	}

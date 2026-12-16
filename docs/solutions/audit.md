@@ -31,6 +31,20 @@ Run one part only with `docsbot audit structure` or `docsbot audit findability`.
 `-f json` for a machine-readable report, and `--items 0` to list every item instead of the
 top ten per dimension.
 
+Pages with `draft: true` aren't published, so the audit leaves them out. On a Hugo site
+with the Docsy theme, docsbot follows the links Docsy writes:
+
+- A section page (`_index.md`) lists its child pages, unless it sets `no_list`. Pages that
+  set `hide_summary` are left out of the list. A page in a folder without an `_index.md`
+  belongs to the nearest section above it, as in Hugo.
+- Pages that set `toc_hide` are not in the sidebar.
+- Without `params.ui.sidebar_menu_compact`, the sidebar shows the whole top-level section on
+  each of its pages, so for click depth every page of the section is one click from the
+  others.
+
+These links count for click depth, orphans and dead ends, but not for `cross-linking`,
+which is about links authors write.
+
 ## What is scored
 
 Each dimension states its method and weight in the report.
@@ -39,16 +53,22 @@ Each dimension states its method and weight in the report.
 
 | Dimension | Default weight | Checks |
 | --- | --- | --- |
-| `content-types` | 1 | every page has a recognisable type: tutorial, how-to, reference, explanation, landing |
+| `content-types` | 1 | every page has a recognisable type: tutorial, how-to, reference, explanation, landing. A type is inferred from whole URL path segments, the deepest one first, so `/tutorials/dictate/how-to/batch` is a how-to |
 | `templates` | 1.5 | each type has what its template requires, for example numbered steps in a how-to |
 | `titles-headings` | 1 | titles and heading structure |
 | `page-shape` | 1 | pages under 100 words or over 3000, sections over 600 words without a subheading |
 | `metadata` | 1.5 | required (`title`, `description`) and recommended (`tags`, `owner`) front matter |
-| `duplication` | 1 | pages that overlap heavily |
+| `duplication` | 1 | pages that overlap heavily. A page that links to the pages under its URL, or a landing page, is not counted for repeating their text, so a changelog index doesn't overlap its entries |
 | `terminology` | 1 | aliases used instead of preferred terms (needs a vocabulary) |
 | `navigation` | 1 | pages in the navigation, entries at most 3 levels deep, menus with at most 15 entries |
 | `ownership-freshness` | 0.5 | pages with an owner, pages changed in the last 365 days |
 | `urls` | 0.5 | URLs that are lower case, use hyphens, have no file extension, are at most 80 characters and 5 segments deep |
+
+On a live site, pages carry no front matter, owners or git history. When no page has a
+content type, the `content-types` dimension is not scored. Metadata fields that no page has
+(other than `title` and `description`) are left out of the `metadata` score. Owners are left
+out of `ownership-freshness`, and the dimension is not scored when nothing is left. The
+report says so; audit the repository to score them.
 
 **Findability**
 
@@ -58,7 +78,7 @@ Each dimension states its method and weight in the report.
 | `search` | 2 | your reader tasks find the right page in the top 3 of a local search |
 | `query-log` | 1 | real searches from your site find an answer |
 | `discovery-metadata` | 1 | descriptions and other metadata search engines and agents use |
-| `cross-linking` | 1 | pages link to related pages |
+| `cross-linking` | 1 | pages link to related pages. Similar pages that overlap are not suggested as links: `duplication` lists them, and the fix is one copy |
 
 ## Test search with real reader tasks
 

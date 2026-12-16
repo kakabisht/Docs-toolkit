@@ -25,7 +25,7 @@ anywhere you have not configured.
 | [Convert AsciiDoc to Markdown](solutions/convert.md) | migrate with a report of everything that did not convert exactly |
 | [Draft cited pages](solutions/draft.md) | start a page from your repository and transcripts, with a citation on every statement |
 | [Run the documentation agent](solutions/agent.md) | find what the code defines that the docs miss, draft the fix, and approve it |
-| [Serve docs over MCP](solutions/mcp.md) | search your docs from Claude Code or any MCP client |
+| [Serve docs over MCP](solutions/mcp.md) | let Claude Code or any MCP client search your docs, find problems in them and propose fixes |
 | [Run docsbot in CI](solutions/ci.md) | gate pull requests with the GitHub Action, SARIF or JUnit |
 
 ## Reference
@@ -38,6 +38,7 @@ anywhere you have not configured.
 
 ## Background
 
+- [Changelog](improvements.md): what changed in v0.4.0, since v0.3.0
 - [Design decisions](decisions.md): what was decided and why
 - [Contributing](https://github.com/kakabisht/Docs-toolkit/blob/main/CONTRIBUTING.md): how to report a bug, propose a change or send a pull
   request

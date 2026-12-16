@@ -5,7 +5,7 @@ description: Every rule docsbot check applies, with its group and default severi
 
 # Check rules reference
 
-`docsbot check` applies 31 rules in five groups. Run `docsbot rules` to print this list
+`docsbot check` applies 33 rules in five groups. Run `docsbot rules` to print this list
 from the version you have installed.
 
 - Run only some groups with `--only links,images`.
@@ -13,6 +13,28 @@ from the version you have installed.
   [`docsbot.yml`](configuration.md#check). Severities are `error`, `warning`, `info` and
   `off`.
 - Findings at or above `--fail-level` (default `error`) make docsbot exit `1`.
+- A link finding that repeats on at least half the pages (and on five or more) is reported
+  once, on the first of them, with "(on N of M pages)". Such a link is in the site's header,
+  footer or sidebar, so it is fixed once, in the template.
+- markdownlint comments in a page turn off the matching rules, as they do for markdownlint:
+  `disable`, `enable`, `disable-line`, `disable-next-line`, `disable-file`, `capture`,
+  `restore` and `configure-file`. A comment with no rule names turns off all six
+  rules below.
+
+  | markdownlint rule | docsbot rule |
+  | --- | --- |
+  | `MD001`, `heading-increment` | `heading-skipped-level` |
+  | `MD025`, `single-title`, `single-h1` | `heading-multiple-h1` |
+  | `MD040`, `fenced-code-language` | `code-missing-language` |
+  | `MD042`, `no-empty-links` | `link-empty` |
+  | `MD045`, `no-alt-text` | `image-missing-alt` |
+  | `MD051`, `link-fragments` | `link-missing-anchor` |
+
+- Some link findings are reported as `info`, with the reason at the end of the message:
+  - on pages the project's own link checker skips. See
+    [`links.project_policy`](configuration.md#links).
+  - for a link inside a template `{{ if }}` or `{{ with }}` block of an included file. docsbot
+    doesn't evaluate the condition, so the link may not render on the page where it fails.
 
 ## links
 
@@ -24,7 +46,7 @@ from the version you have installed.
 | `link-empty` | warning | a link has an empty target |
 | `link-malformed` | error | a link target is not a valid URL, such as `\https://…` with a stray backslash |
 | `link-not-in-nav` | warning | a link points to a page that is not in the navigation |
-| `link-redirect` | warning | a link goes through a redirect or alias; link to the canonical page |
+| `link-redirect` | warning | a link goes through a redirect or alias; link to the canonical page. Redirects are read from front matter `aliases`, Netlify `_redirects` and `netlify.toml`, and `redirects` front matter (a list of `from` and `to` paths relative to the page, as opentelemetry.io writes them) |
 | `link-external-broken` | error | an external URL returns 404 or 410 |
 | `link-external-anchor` | warning | an external page exists but the `#anchor` was not found on it (needs `--external-anchors`) |
 | `link-external-server-error` | warning | an external URL returns a server error (5xx) after a retry |
@@ -41,7 +63,7 @@ from the version you have installed.
 | --- | --- | --- |
 | `image-missing` | error | an image file does not exist |
 | `image-case-mismatch` | error | an image path only resolves on case-insensitive file systems |
-| `image-missing-alt` | warning | an image has no alt text |
+| `image-missing-alt` | warning | an image has no alt text. An HTML image with `alt=""` is decorative, as WCAG allows, and is not reported |
 
 ## structure
 
@@ -51,9 +73,10 @@ from the version you have installed.
 | `heading-empty` | error | a heading has no text |
 | `heading-multiple-h1` | warning | a page has more than one H1 (the title counts as the H1) |
 | `heading-skipped-level` | warning | a heading skips a level, for example H2 to H4 |
-| `title-duplicate` | warning | another page has the same title |
-| `code-missing-language` | warning | a fenced code block has no language |
-| `content-todo` | warning | a leftover `TODO`, `FIXME` or placeholder marker is found (see `check.todo_patterns`) |
+| `title-duplicate` | warning | other pages have the same title; reported once per group, on the first page, and the message says when only the H1s match and the `<title>` tags differ |
+| `code-missing-language` | warning | a fenced code block, or an HTML `<pre>`, has no language; on a rendered HTML page, one finding per page with the count. The language is read from a `language-*` or `lang-*` class, or from `data-lang` or `data-language` |
+| `content-todo` | warning | a leftover `TODO`, `FIXME` or placeholder marker is found (see `check.todo_patterns`). Text in a Hugo `comment` shortcode is not searched. A marker in an included file is reported once, in that file |
+| `content-todo-mention` | info | running text mentions a marker rather than leaving one: it is quoted ("TODO"), or follows a word such as "the", "a" or "this" ("the TODO warned") |
 
 ## metadata
 

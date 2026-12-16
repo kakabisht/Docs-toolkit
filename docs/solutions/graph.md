@@ -57,6 +57,10 @@ docsbot graph stats
 `stats` lists orphans, dead ends, hubs, clusters, depth, broken edges, terms that are used
 but not defined, and naming problems. `--top 20` lengthens each list.
 
+Pages with `draft: true` are not in the graph. On a Docsy site, the list of child pages
+Docsy writes on a section page counts as links from it, so a section page isn't a dead
+end. See [Audit structure and findability](audit.md) for what docsbot reads from Docsy.
+
 ## Ask what the docs say about one thing
 
 ```bash

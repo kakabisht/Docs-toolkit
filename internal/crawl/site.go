@@ -5,6 +5,7 @@ package crawl
 import (
 	"net/url"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -34,6 +35,9 @@ type Site struct {
 	Pages     []*model.Page
 	LLMSTxt   model.LLMSTxt
 	Sitemap   []string // page URLs listed in the sitemap (live mode)
+	// Skipped are URLs that answered with something other than a page (JSON,
+	// XML, PDF, images), each with its content type (live mode).
+	Skipped []string
 
 	byKey   map[string]*model.Page
 	byPath  map[string]*model.Page
@@ -48,6 +52,51 @@ type Site struct {
 	Nav *Nav
 	// Only is set when a single file was given: findings are limited to it.
 	Only string
+	// Notes say how the source was read where it may surprise the reader,
+	// such as Hugo mounts whose folder a build step creates (local mode).
+	Notes []string
+	// Policy is the project's own link-check policy, when it has one (local mode).
+	Policy *LinkPolicy
+
+	docsy        bool         // Hugo site with the Docsy theme
+	docsyFull    bool         // Docsy without sidebar_menu_compact: the whole section's menu is on every page
+	routeMounts  []routeMount // content folders published at a route other than their path (Hugo mounts)
+	staticMounts []routeMount // folders served at a route as static files (Hugo static mounts)
+	langMounts   []routeMount // other languages' content, published under /<lang>
+	unbuilt      []string     // routes of Hugo mounts whose folder a build step creates
+	defaultLang  string       // Hugo: the default content language, when its pages are served under /<lang>
+	redirects    []redirect
+	rewrites     []Rewrite
+	includeDirs  []string
+	relativeURL  bool // relative links resolve from the published page first
+}
+
+// Rewrite changes a link before it is resolved, the way a site's link render
+// hook does (for example README.md to _index.md).
+type Rewrite struct {
+	Match   *regexp.Regexp
+	Replace string
+	Pages   []string // globs of the pages it applies to, relative to the content root; empty means every page
+}
+
+// rewrite applies the configured rewrites to href as written on page p.
+func (s *Site) rewrite(p *model.Page, href string) string {
+	for _, r := range s.rewrites {
+		if len(r.Pages) > 0 && (p == nil || !matchAny(r.Pages, p.Path)) {
+			continue
+		}
+		href = r.Match.ReplaceAllString(href, r.Replace)
+	}
+	return href
+}
+
+func matchAny(globs []string, rel string) bool {
+	for _, g := range globs {
+		if Match(g, rel) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Site) index() {
@@ -120,6 +169,13 @@ func (s *Site) Resolve(p *model.Page, href string) Target {
 	if s.Mode == Live {
 		return s.resolveLive(p, u)
 	}
+	if len(s.rewrites) > 0 {
+		if h := s.rewrite(p, href); h != href {
+			if ru, err := url.Parse(h); err == nil {
+				u = ru
+			}
+		}
+	}
 	return s.resolveLocal(p, u)
 }
 
@@ -182,14 +238,29 @@ func (s *Site) resolveLocal(p *model.Page, u *url.URL) Target {
 		}
 	default:
 		// Relative link: first as a file path next to the source file,
-		// then as a URL relative to the page's published route.
+		// then as a URL relative to the page's published route; the other
+		// way round with links.relative: url, for links that name no file
+		// (../, ../install/).
+		if s.relativeURL && p.Key != "" && !isAssetPath(u.Path) && !pageExts[strings.ToLower(path.Ext(u.Path))] {
+			if pg, alias := s.pageByRoute(path.Join(p.Key+"/", u.Path)); pg != nil {
+				return Target{Kind: KindInternal, Key: pg.Key, Fragment: frag, Page: pg, Exists: true, ViaAlias: alias}
+			}
+		}
 		dir := path.Dir(p.Path)
 		fp := path.Clean(path.Join(dir, u.Path))
 		if pg, exact := s.pageByFile(fp); pg != nil {
 			return Target{Kind: KindInternal, Key: pg.Key, Fragment: frag, Page: pg, Exists: true, CaseMismatch: !exact, Actual: pg.Path}
 		}
 		if isAssetPath(u.Path) {
-			return s.asset(fp, u.Path, p)
+			t := s.asset(fp, u.Path, p)
+			if !t.Exists && s.Generator == "hugo" && p.Key != "" {
+				// Hugo publishes page.md at page/, and a browser resolves a
+				// relative image from there, not from the file's folder
+				if ut := s.asset(strings.TrimPrefix(path.Join(p.Key+"/", u.Path), "/"), u.Path, nil); ut.Exists {
+					return ut
+				}
+			}
+			return t
 		}
 		// pretty URLs (/dir/name/) first, then plain ones (/dir/name.html)
 		for _, route := range []string{path.Join(p.Key+"/", u.Path), path.Join(path.Dir(p.Key), u.Path)} {
@@ -204,11 +275,27 @@ func (s *Site) resolveLocal(p *model.Page, u *url.URL) Target {
 				return Target{Kind: KindInternal, Key: pg.Key, Fragment: frag, Page: pg, Exists: true, ViaAlias: alias}
 			}
 		}
+		// a page of another language, or a route a redirect serves
+		if t, ok := s.elsewhere(path.Join(p.Key+"/", u.Path), frag); ok {
+			return t
+		}
 		// report the file-relative reading; it's what an author most likely meant
 		return Target{Kind: KindInternal, Key: RouteKey(fp), Fragment: frag, URL: fp}
 	}
+	if s.defaultLang != "" {
+		// Hugo with defaultContentLanguageInSubdir: /en/docs is the page at /docs
+		if r, ok := strings.CutPrefix(route, "/"+s.defaultLang); ok && (r == "" || strings.HasPrefix(r, "/")) {
+			route = "/" + strings.TrimPrefix(r, "/")
+		}
+	}
 	if isAssetPath(route) {
-		return s.asset(strings.TrimPrefix(route, "/"), route, p)
+		t := s.asset(strings.TrimPrefix(route, "/"), route, p)
+		if !t.Exists {
+			if et, ok := s.elsewhere(route, frag); ok {
+				return et
+			}
+		}
+		return t
 	}
 	if pg, alias := s.pageByRoute(route); pg != nil {
 		return Target{Kind: KindInternal, Key: pg.Key, Fragment: frag, Page: pg, Exists: true, ViaAlias: alias}
@@ -221,13 +308,64 @@ func (s *Site) resolveLocal(p *model.Page, u *url.URL) Target {
 	// a static file served at this route (e.g. /llms.txt, /api/openapi.yaml)
 	if actual, exact := s.staticFile(strings.TrimPrefix(route, "/")); actual != "" {
 		t.Kind, t.Exists, t.CaseMismatch, t.Actual = KindAsset, true, !exact, actual
+		return t
+	}
+	if actual, exact := s.mountedFile(strings.TrimPrefix(route, "/")); actual != "" {
+		t.Kind, t.Exists, t.CaseMismatch, t.Actual = KindAsset, true, !exact, actual
+		return t
+	}
+	if et, ok := s.elsewhere(route, frag); ok {
+		return et
 	}
 	return t
+}
+
+// elsewhere resolves a route that is not one of the pages read: a page of
+// another language (Hugo), or a route a redirect rule sends elsewhere. Such
+// targets exist on the published site; they are returned as assets, files
+// the site serves that are not pages of this set, so their anchors are not
+// checked. A redirect to a page of this set is found by pageByRoute instead.
+func (s *Site) elsewhere(route, frag string) (Target, bool) {
+	k := RouteKey(route)
+	for _, r := range s.unbuilt {
+		if k == r || strings.HasPrefix(k, r+"/") {
+			// published from a folder a build step creates: can't be checked here
+			return Target{Kind: KindOther, Key: k, Fragment: frag, URL: route}, true
+		}
+	}
+	if actual := s.langFile(k); actual != "" {
+		return Target{Kind: KindAsset, Key: k, Fragment: frag, URL: route, Exists: true, Actual: actual}, true
+	}
+	if to, status, ok := s.redirectTo(k); ok && status != 404 {
+		t := Target{Kind: KindAsset, Key: k, Fragment: frag, URL: route, ViaAlias: status != 200}
+		switch {
+		case strings.HasPrefix(to, "http://") || strings.HasPrefix(to, "https://"):
+			t.Exists, t.Actual = true, to // another site; the link checker doesn't follow it
+		default:
+			tk := RouteKey(to)
+			if pg, _ := s.pageByRoute(tk); pg != nil {
+				return Target{Kind: KindInternal, Key: pg.Key, Fragment: frag, Page: pg, Exists: true, ViaAlias: status != 200}, true
+			}
+			if a, _ := s.staticFile(strings.TrimPrefix(tk, "/")); a != "" {
+				t.Exists, t.Actual = true, a
+			} else if a := s.langFile(tk); a != "" {
+				t.Exists, t.Actual = true, a
+			}
+		}
+		if t.Exists {
+			return t, true
+		}
+	}
+	return Target{}, false
 }
 
 func (s *Site) asset(rel, display string, p *model.Page) Target {
 	t := Target{Kind: KindAsset, URL: display}
 	if actual, exact := s.staticFile(rel); actual != "" {
+		t.Exists, t.CaseMismatch, t.Actual = true, !exact, actual
+		return t
+	}
+	if actual, exact := s.mountedFile(rel); actual != "" {
 		t.Exists, t.CaseMismatch, t.Actual = true, !exact, actual
 		return t
 	}
@@ -259,7 +397,82 @@ func (s *Site) staticFile(rel string) (string, bool) {
 			}
 		}
 	}
+	if loose != "" {
+		return loose, false
+	}
+	// Hugo static mounts: iconography/32x32 served at /img/logos/32x32
+	return s.fileUnder(rel, s.staticMounts)
+}
+
+// mountedFile looks a route (without its leading slash) up in the content
+// folders Hugo mounts at a route other than their path, such as images next
+// to pages a build step copies into tmp/.
+func (s *Site) mountedFile(rel string) (string, bool) {
+	return s.fileUnder(path.Clean(strings.TrimPrefix(rel, "/")), s.routeMounts)
+}
+
+// fileUnder finds the repository file a route is served from, given folders
+// mounted at routes. The most specific mount wins.
+func (s *Site) fileUnder(rel string, mounts []routeMount) (string, bool) {
+	var loose string
+	best := -1
+	for _, m := range mounts {
+		r := strings.TrimPrefix(m.route, "/")
+		var rest string
+		switch {
+		case r == "":
+			rest = rel
+		case rel == r:
+		case strings.HasPrefix(rel, r+"/"):
+			rest = strings.TrimPrefix(rel, r+"/")
+		default:
+			continue
+		}
+		want := path.Join(m.src, rest)
+		if actual, ok := s.files[strings.ToLower(want)]; ok && len(r) > best {
+			if actual == want {
+				return actual, true
+			}
+			loose, best = actual, len(r)
+		}
+	}
 	return loose, false
+}
+
+// langFile finds the source of a route under another language's prefix
+// (/zh/docs/intro), or "" when no language publishes it.
+func (s *Site) langFile(route string) string {
+	rel := strings.TrimPrefix(route, "/")
+	for _, m := range s.langMounts {
+		r := strings.TrimPrefix(m.route, "/")
+		var rest string
+		switch {
+		case rel == r:
+		case strings.HasPrefix(rel, r+"/"):
+			rest = strings.TrimPrefix(rel, r+"/")
+		default:
+			continue
+		}
+		base := path.Join(m.src, rest)
+		cands := []string{}
+		for _, ext := range mdExts {
+			cands = append(cands, base+ext)
+		}
+		for _, idx := range []string{"_index", "index"} {
+			for _, ext := range mdExts {
+				cands = append(cands, path.Join(base, idx+ext))
+			}
+		}
+		if isAssetPath(rest) {
+			cands = append([]string{base}, cands...)
+		}
+		for _, c := range cands {
+			if actual, ok := s.files[strings.ToLower(c)]; ok {
+				return actual
+			}
+		}
+	}
+	return ""
 }
 
 // FileExists reports whether rel (relative to the repository root) exists,
@@ -288,6 +501,15 @@ func (s *Site) pageByFile(fp string) (pg *model.Page, exact bool) {
 	if try(fp) {
 		return
 	}
+	if strings.EqualFold(path.Base(fp), "README.md") {
+		// a README is a folder's index on GitHub; site generators publish
+		// the folder's _index.md or index.md in its place
+		for _, idx := range []string{"_index.md", "index.md"} {
+			if try(path.Join(path.Dir(fp), idx)) {
+				return
+			}
+		}
+	}
 	if path.Ext(fp) == "" || fp == "." {
 		for _, ext := range mdExts {
 			if try(fp + ext) {
@@ -313,15 +535,32 @@ func (s *Site) pageByRoute(route string) (*model.Page, bool) {
 	if pg := s.aliases[k]; pg != nil {
 		return pg, true
 	}
-	// /guide/intro.html or /guide/intro.md written against a clean-URL site
+	// /guide/intro.html or /guide/intro.md written against a clean-URL site,
+	// and /guide/index.md: the Markdown copy of /guide/ that sites such as
+	// Hugo with a Markdown output format publish, and llms.txt files link to
 	for _, ext := range mdExts {
 		if strings.HasSuffix(k, ext) {
-			if pg := s.byKey[strings.TrimSuffix(k, ext)]; pg != nil {
+			bare := RouteKey(strings.TrimSuffix(k, ext))
+			if pg := s.byKey[bare]; pg != nil {
 				return pg, false
 			}
-			if pg := s.aliases[strings.TrimSuffix(k, ext)]; pg != nil {
+			if pg := s.aliases[bare]; pg != nil {
 				return pg, true
 			}
+		}
+	}
+	// a redirect rule (Netlify _redirects, netlify.toml, front matter redirects)
+	for i := 0; i < 5; i++ {
+		to, status, ok := s.redirectTo(k)
+		if !ok || status == 404 || !strings.HasPrefix(to, "/") {
+			break
+		}
+		k = RouteKey(to)
+		if pg := s.byKey[k]; pg != nil {
+			return pg, status != 200
+		}
+		if pg := s.aliases[k]; pg != nil {
+			return pg, true
 		}
 	}
 	return nil, false
@@ -413,4 +652,27 @@ func (s *Site) Find(ref string) *model.Page {
 		return pg
 	}
 	return nil
+}
+
+// Published is the site without its draft pages, which generators don't
+// publish: the view the audit and the knowledge graph measure. Links still
+// resolve to drafts, so a link to one can be told apart from a broken link.
+func (s *Site) Published() *Site {
+	n := 0
+	for _, p := range s.Pages {
+		if p.Draft {
+			n++
+		}
+	}
+	if n == 0 {
+		return s
+	}
+	v := *s
+	v.Pages = make([]*model.Page, 0, len(s.Pages)-n)
+	for _, p := range s.Pages {
+		if !p.Draft {
+			v.Pages = append(v.Pages, p)
+		}
+	}
+	return &v
 }

@@ -28,9 +28,11 @@ Durations use Go syntax: `100ms`, `20s`, `5m`, `6h`.
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `base_url` | string | | live site for a local repo. Absolute links to it count as internal, and `agent-ready check` runs AFDocs against it. Flag: `--base-url` |
-| `content_dir` | string | auto-detect | content root inside the repo (the first of `content/en`, `content`, `src/content`, `docs` … that holds pages; on Hugo sites, the source of the module mount whose target is `content`, then `contentDir`). Flag: `--content-dir` |
+| `content_dir` | string | auto-detect | content root inside the repo. On Hugo sites: the source of the module mount whose target is `content` (for the default language), then `contentDir`, the default language's `contentDir`, `content/<default language>` and `content`. On other sites: the first of `content/en`, `content`, `src/content`, `docs` … that holds pages. Flag: `--content-dir` |
 | `routes` | map | none | published path of a folder in the content root, for generators that set routes in code, such as Astro content collections: `blog: /blogs` serves `blog/post.md` at `/blogs/post`. The longest matching folder wins; a page with `url` front matter keeps it |
 | `static_dirs` | list | | extra folders searched for images and downloads, for example `[static, public]` |
+| `include_dirs` | list | | extra folders, relative to the repo root, searched for included files. See [Includes](#includes) |
+| `include_shortcodes` | map | | project shortcodes that wrap an include, to the file they include. See [Includes](#includes) |
 | `nav_file` | string | auto-detect | navigation source: `mkdocs.yml`, `SUMMARY.md`, `sidebars.json` or a YAML list, relative to the repo root |
 | `anchor_style` | string | from the generator | heading anchor style: `github`, `mkdocs`, `sphinx`, `kramdown` |
 | `mdx_link_props` | list | `[href, to]` | JSX props that hold link targets in MDX |
@@ -58,7 +60,73 @@ Settings for link checking, used by `check`, `links` and wherever links are reso
 | `links.external_anchors` | bool | `false` | also verify `#fragments` on external pages. Flag: `--external-anchors` |
 | `links.max_redirects` | int | `10` | redirects followed before giving up |
 | `links.fail_on` | list | `[broken, broken-anchor]` | accepted, but not used by any command at present. Use `check.fail_level` and `check.rules` |
-| `links.external_per_host` | int | `2` | accepted, but not used by any command at present |
+| `links.external_per_host` | int | `2` | most concurrent requests to one host, for every request docsbot makes. Lower it for hosts that throttle, such as GitHub |
+| `links.ignore_fragments` | list of regex | | `#fragments` never checked, on internal and external links: anchors a script adds in the browser, for example `^type-` |
+| `links.rewrite` | list | | changes links before they are resolved, as a site's link render hook does. See below |
+| `links.relative` | string | `file` | how a relative link that names no file (`../`, `../install/`) resolves: `file` from the source file's folder first, then from the published page; `url` from the published page first, as a browser does. See below |
+| `links.skip_pages` | list | | globs of pages, relative to the content root, whose links the project doesn't maintain. Their link findings are reported as `info` |
+| `links.project_policy` | bool | `true` | follow the project's own link-check configuration. See below |
+
+**`links.rewrite`.** Each entry has a `match` regex, a `replace` string (`${1}` for a group)
+and optional `pages` globs, relative to the content root, that it applies to. With no
+`pages`, it applies to every page. For example, for a render hook that turns `/spec/` links
+in the collector docs into links to the spec pages:
+
+```yaml
+links:
+  rewrite:
+    - match: '^/spec/'
+      replace: '/docs/specs/otel/'
+      pages: ['docs/collector/**']
+```
+
+A link to a `README.md` needs no rewrite: when there is no such page, it resolves to the
+folder's `_index.md` or `index.md`.
+
+**`links.relative`.** Hugo publishes `page.md` at `page/`, so a browser resolves `../` on it
+to the page's own section, while the file's folder's parent is one level higher. Which one
+readers get depends on the site's link render hook. Set `url` when the hook leaves relative
+links as written, as opentelemetry.io's does. Links to files such as `../install.md` still
+resolve from the file's folder.
+
+**`links.project_policy`.** docsbot reads the project's own link-check settings:
+
+- `exclude` in `lychee.toml`, `.lychee.toml` or `lychee.base.toml`: links that match are not
+  checked.
+- `exclude_path` in the same files, and `link_check_exclude_path` front matter (as on
+  opentelemetry.io): link findings on the pages they match are reported as `info`, and the
+  message names the setting.
+
+`false` turns both off.
+
+## Includes
+
+docsbot reads an included file into the page that includes it. Its headings count as the
+page's anchors, and its links are reported in the included file. They resolve from the
+including page, except in MDX imports, which resolve from their own folder as Docusaurus
+does.
+It recognizes `{{% include "file" %}}`, `{{< readfile file="file" >}}` (quoted or not), MDX
+imports and MkDocs snippets, and looks the file up in this order:
+
+1. the page's folder (unless the path starts with `/`)
+2. the content root, then the repo root
+3. for an include shortcode whose path doesn't start with `/` or `.`, the `_includes`
+   folder of the page's folder and of each folder above it, as opentelemetry.io's `include`
+   shortcode does
+4. each folder in `include_dirs`
+
+`include_shortcodes` is for project shortcodes that include a file themselves. On
+opentelemetry.io, `{{% docs/languages/exporters/intro %}}` includes `exporters/intro.md`:
+
+```yaml
+include_shortcodes:
+  docs/languages/exporters/intro: exporters/intro.md
+```
+
+The file is looked up as an include shortcode's argument is. A link inside a template
+`{{ if }}` or `{{ with }}` block of an included file renders on some pages only, so its
+findings are `info`. Text from includes doesn't count as duplication in `audit` and
+`graph`: it is written once.
 
 ## check
 
@@ -67,7 +135,7 @@ Settings for link checking, used by `check`, `links` and wherever links are reso
 | `check.fail_level` | string | `error` | lowest severity that exits `1`: `error`, `warning`, `info`, `off`. Flag: `--fail-level` |
 | `check.rules` | map | | rule ID to severity (`error`, `warning`, `info`, `off`). See the [rules reference](rules.md). Flag: `--rule` |
 | `check.schema` | string | | JSON Schema (in JSON or YAML) that front matter must match |
-| `check.todo_patterns` | list of regex | `TODO`, `FIXME`, `TBD`, `XXX`, `lorem ipsum`, `[PLACEHOLDER]`, `[INSERT …]` | patterns for `content-todo`. Replaces the defaults. Inline code and code blocks are not searched |
+| `check.todo_patterns` | list of regex | `TODO`, `FIXME`, `TBD`, `XXX`, `lorem ipsum`, `[PLACEHOLDER]`, `[INSERT …]` | patterns for `content-todo`. Replaces the defaults. Code blocks are not searched |
 | `check.entry_pages` | list | | page routes allowed to have no inbound links, for example `[/]` |
 
 ```yaml

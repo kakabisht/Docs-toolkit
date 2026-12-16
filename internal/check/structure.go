@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"unicode"
+	"unicode/utf8"
 
 	"errors"
 	"fmt"
@@ -48,30 +50,59 @@ func (c *checker) structure() {
 			}
 			prev = h.Level
 		}
-		// code blocks
+		// code blocks: one finding per block where there are lines, one per
+		// page for rendered HTML, which has none
+		taggable, untagged := 0, 0
 		for _, cb := range p.CodeBlocks {
-			if cb.Fenced && cb.Lang == "" {
-				c.e.Add("code-missing-language", f, cb.Line, 0, "", "Code block has no language", "Add one (```bash, ```yaml, ```text) so readers and agents can tell commands from output.")
+			if !cb.Taggable() {
+				continue
 			}
+			taggable++
+			if cb.Lang != "" {
+				continue
+			}
+			if cb.Line > 0 || p.Format != "html" {
+				c.e.Add("code-missing-language", f, cb.Line, 0, "", "Code block has no language", "Add one (```bash, ```yaml, ```text) so readers and agents can tell commands from output.")
+			} else {
+				untagged++
+			}
+		}
+		if untagged > 0 {
+			c.e.Add("code-missing-language", f, 0, 0, "", fmt.Sprintf("%d of %d code blocks have no language", untagged, taggable), "Mark each <pre> with a language (class=\"language-bash\" or data-language=\"bash\") so readers and agents can tell commands from output.")
 		}
 		// leftover markers in prose and headings (code is excluded)
 		pats := c.opt.TodoPatterns
 		if pats == nil {
 			pats = DefaultTodo
 		}
-		scan := func(text string, line int) {
+		// a paragraph from an include is reported where it is written
+		scan := func(text, f string, line int) {
+			mention := ""
 			for _, re := range pats {
-				if m := re.FindString(text); m != "" {
-					c.e.Add("content-todo", f, line, 0, m, fmt.Sprintf("Leftover marker %q", m), "Finish or remove it before publishing.")
-					return
+				for _, loc := range re.FindAllStringIndex(text, -1) {
+					m := text[loc[0]:loc[1]]
+					if !mentioned(text, loc[0], loc[1]) {
+						c.e.Add("content-todo", f, line, 0, m, fmt.Sprintf("Leftover marker %q", m), "Finish or remove it before publishing.")
+						return
+					}
+					if mention == "" {
+						mention = m
+					}
 				}
+			}
+			if mention != "" {
+				c.e.Add("content-todo-mention", f, line, 0, mention, fmt.Sprintf("Mentions %q in running text: probably about a %s, not a leftover one", mention, mention), "Check it isn't a marker left in by mistake. If these are noise, turn the rule off in check.rules.")
 			}
 		}
 		for _, para := range p.Paragraphs {
-			scan(para.Text, para.Line)
+			if para.From != "" {
+				scan(para.Text, para.From, para.Line)
+			} else {
+				scan(para.Text, f, para.Line)
+			}
 		}
 		for _, h := range p.Headings {
-			scan(h.Text, h.Line)
+			scan(h.Text, f, h.Line)
 		}
 		if t := strings.ToLower(strings.TrimSpace(p.Title)); t != "" && !p.Draft {
 			titles[t] = append(titles[t], p)
@@ -82,21 +113,47 @@ func (c *checker) structure() {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	// one finding per group of pages with the same title, on the first page
+	// (the first one the filter keeps, with --changed-only)
 	for _, k := range keys {
 		ps := titles[k]
 		if len(ps) < 2 {
 			continue
 		}
-		for _, p := range ps {
-			var others []string
-			for _, o := range ps {
-				if o != p {
-					others = append(others, fileOf(o))
+		sort.Slice(ps, func(i, j int) bool { return fileOf(ps[i]) < fileOf(ps[j]) })
+		at := ps[0]
+		if c.e.Filter != nil {
+			for _, p := range ps {
+				if c.e.Filter[fileOf(p)] {
+					at = p
+					break
 				}
 			}
-			c.e.Add("title-duplicate", fileOf(p), 1, 0, "", fmt.Sprintf("Title %q is also used by %s", p.Title, strings.Join(others, ", ")), "Make titles specific so readers, search and agents can tell the pages apart.")
 		}
+		var others []string
+		docTitles := map[string]bool{}
+		for _, o := range ps {
+			if o != at {
+				others = append(others, fileOf(o))
+			}
+			docTitles[strings.TrimSpace(o.HTMLTitle)] = true
+		}
+		msg := fmt.Sprintf("Title %q is used by %d pages: this one and %s", at.Title, len(ps), listSome(others, 5))
+		hint := "Make titles specific so readers, search and agents can tell the pages apart."
+		if !docTitles[""] && len(docTitles) > 1 {
+			msg += fmt.Sprintf(". Their <title> tags differ (this page's is %q), so it is the H1 that repeats", at.HTMLTitle)
+			hint = "Put what makes each page different into its H1, as the <title> does."
+		}
+		c.e.Add("title-duplicate", fileOf(at), 1, 0, "", msg, hint)
 	}
+}
+
+// listSome joins up to n items and says how many more there are.
+func listSome(items []string, n int) string {
+	if len(items) <= n {
+		return strings.Join(items, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(items[:n], ", "), len(items)-n)
 }
 
 func (c *checker) metadata() {
@@ -225,4 +282,34 @@ func CompileSchema(file string) (*jsonschema.Schema, error) {
 		return nil, err
 	}
 	return c.Compile("file:///frontmatter.schema.json")
+}
+
+// determiners are words that, right before a marker, make it the subject of
+// the sentence ("the TODO warned") rather than a note to the writer.
+var determiners = map[string]bool{
+	"the": true, "a": true, "an": true, "this": true, "that": true, "these": true, "those": true,
+	"its": true, "their": true, "our": true, "his": true, "her": true, "any": true, "each": true,
+	"every": true, "no": true, "one": true, "another": true, "such": true,
+}
+
+// mentioned reports whether the marker at text[i:j] is written about rather
+// than left in: quoted ("TODO", 'TODO', “TODO”), or right after a
+// determiner ("the TODO warned").
+func mentioned(text string, i, j int) bool {
+	before, after := text[:i], text[j:]
+	open, size := utf8.DecodeLastRuneInString(before)
+	closing, _ := utf8.DecodeRuneInString(after)
+	if size > 0 && strings.ContainsRune(`"'“‘«`, open) && strings.ContainsRune(`"'”’»`, closing) {
+		return true
+	}
+	trimmed := strings.TrimRight(before, " \t")
+	if trimmed == "" || len(trimmed) == len(before) {
+		return false // no word before it, or no space between them
+	}
+	last := trimmed
+	if k := strings.LastIndexFunc(trimmed, func(r rune) bool { return !unicode.IsLetter(r) }); k >= 0 {
+		_, n := utf8.DecodeRuneInString(trimmed[k:])
+		last = trimmed[k+n:]
+	}
+	return determiners[strings.ToLower(last)]
 }

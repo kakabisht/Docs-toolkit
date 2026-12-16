@@ -1,0 +1,2 @@
+exclude = ['[?&]link-check=no', '/docs/specs/otel/config/?#type-']
+exclude_path = ['/public/(../)?blog/2018/']

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/kakabisht/Docs-toolkit/internal/gitref"
 )
 
 // gitDates returns the last commit time (unix seconds) for each file in the
@@ -42,9 +44,14 @@ func gitDates(root string) map[string]int64 {
 // ChangedFiles lists files changed between base and the working tree,
 // relative to root (for --changed-only).
 func ChangedFiles(root, base string) (map[string]bool, error) {
+	// base may come from an MCP client: git gets the commit id, never base
+	id, err := gitref.Resolve(root, base)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]bool{}
 	for _, args := range [][]string{
-		{"diff", "--name-only", "--relative", base + "...HEAD"},
+		{"diff", "--name-only", "--relative", id + "...HEAD"},
 		{"diff", "--name-only", "--relative", "HEAD"},
 		{"ls-files", "--others", "--exclude-standard"},
 	} {

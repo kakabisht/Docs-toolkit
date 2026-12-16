@@ -12,6 +12,12 @@ base_url: https://docs.example.com
 #   blog: /blogs
 # Folders searched for images and downloads.
 # static_dirs: [static, public]
+# Extra folders searched for included files, after the page's folder, the content
+# root, the repo root and (Hugo include shortcodes) the _includes folders above the page.
+# include_dirs: [shared]
+# Project shortcodes that include a file themselves, to that file.
+# include_shortcodes:
+#   docs/languages/exporters/intro: exporters/intro.md
 
 include: []            # globs of pages to keep, relative to the content root
 exclude: ["drafts/**"] # globs of pages to skip
@@ -31,6 +37,15 @@ links:
   ignore_hrefs: []  # regexes of raw hrefs to skip, e.g. render-hook shorthands: ["^g$"]
   fail_on: [broken, broken-anchor]
   max_redirects: 10
+  external_per_host: 2  # most concurrent requests to one host
+  # ignore_fragments: ["^type-"]  # #fragments a script adds in the browser
+  # rewrite:                      # change links before they resolve, as a render hook does
+  #   - match: '^/spec/'
+  #     replace: '/docs/specs/otel/'
+  #     pages: ['docs/collector/**']
+  # relative: url        # resolve ../ from the published page (Hugo serves page.md at page/)
+  # skip_pages: ["blog/2019/**"]  # link findings on these pages are info
+  # project_policy: true # follow lychee exclude/exclude_path and link_check_exclude_path
 
 check:
   fail_level: error      # lowest severity that exits 1: error | warning | info | off

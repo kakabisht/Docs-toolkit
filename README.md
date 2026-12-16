@@ -16,7 +16,7 @@ and helps with the jobs that otherwise take a script per project:
 | `convert` | AsciiDoc to Markdown, with a report of every construct that was approximated, dropped or needs review |
 | `draft` | A best-practice draft from the docs and interview transcripts, with a citation for every statement and a claim-by-claim review |
 | `agent` | A documentation agent: finds what the code defines that the docs miss, fetches product context over MCP, drafts the pages, validates and scores them, and waits for a person to approve |
-| `mcp serve` | Docs and knowledge-base passages over the Model Context Protocol, for the agent or any MCP client |
+| `mcp serve` | Docs and knowledge-base passages over the Model Context Protocol, for the agent or any MCP client, with a tool for each command that finds problems (check, links, audit, agent readiness, graph stats and explain, doc gaps) and edit proposals a person reviews with `docsbot proposals` |
 
 **Documentation:** [hridyesh.dev/docsbot](https://hridyesh.dev/docsbot/) ·
 [Get started](docs/getting-started.md) ·
@@ -288,6 +288,9 @@ agent:
 `docsbot mcp serve` is a ready-made context server: `search_docs` (the same BM25 ranking
 drafts use) and `get_passage`, over stdio or `--http 127.0.0.1:PORT`. It also works as
 documentation search for Claude Code: `claude mcp add docs -- docsbot mcp serve ~/docs-repo`.
+Add `--propose` and Claude Code can propose edits to pages. Each edit is checked against the
+repository and saved as a patch that a person applies with `docsbot proposals apply`; see
+[Serve docs over MCP](docs/solutions/mcp.md#propose-edits-from-claude-code).
 
 Try it on the fixture, a synthetic product with real gaps:
 

@@ -46,6 +46,7 @@ func Build(s *crawl.Site, opt Options) *Graph {
 	if opt.MaxRelated == 0 {
 		opt.MaxRelated = 3
 	}
+	s = s.Published() // drafts are not published, so not part of the graph
 	b := &builder{s: s, opt: opt, g: &Graph{Source: s.Source, Meta: map[string]string{}}, seen: map[string]bool{}}
 	b.pg = graph.Build(s)
 	b.g.Entry = PageID(b.pg.Entry)
@@ -157,6 +158,10 @@ func (b *builder) links() {
 			if l.Nav || l.Image || ignored(b.opt.IgnoreHrefs, l.Href) {
 				continue
 			}
+			span := l.Text
+			if l.Generated {
+				span = "generated: section page list"
+			}
 			file := fileOf(p)
 			if l.From != "" {
 				file = l.From
@@ -166,6 +171,12 @@ func (b *builder) links() {
 			case crawl.KindInternal, crawl.KindAnchor:
 			default:
 				continue
+			}
+			if t.Exists && t.Page == nil {
+				continue // served by the site but not one of its pages (another language, a file)
+			}
+			if t.Page != nil && t.Page.Draft {
+				continue // a draft is not published, so the graph leaves the link out
 			}
 			if !t.Exists || t.Page == nil {
 				id := MissingID(l.Href)
@@ -189,7 +200,7 @@ func (b *builder) links() {
 			if to == from {
 				continue
 			}
-			b.g.Edges = append(b.g.Edges, Edge{From: from, To: to, Type: ELinksTo, Derivation: Explicit, File: file, Line: l.Line, Span: l.Text})
+			b.g.Edges = append(b.g.Edges, Edge{From: from, To: to, Type: ELinksTo, Derivation: Explicit, File: file, Line: l.Line, Span: span})
 		}
 		for _, inc := range p.Includes {
 			if inc.Path == "" {
@@ -232,8 +243,8 @@ func (b *builder) nav() {
 		for parent != nil && parent.Key == "" {
 			parent = b.navParent(parent)
 		}
-		if parent == nil || parent.Key == e.Key {
-			return
+		if parent == nil || parent.Key == e.Key || b.g.Node(PageID(e.Key)) == nil || b.g.Node(PageID(parent.Key)) == nil {
+			return // a draft in the navigation has no node
 		}
 		b.edge(Edge{From: PageID(e.Key), To: PageID(parent.Key), Type: EChildOf, Derivation: Explicit, File: e.File, Line: e.Line, Span: "navigation: " + nav.Source})
 	})

@@ -61,24 +61,74 @@ func Classify(p *model.Page, ov Overrides, match func(glob, rel string) bool) (s
 			return Normalize(t), false
 		}
 	}
-	segs := strings.ToLower(p.Key)
+	byPath := pathType(p.Key)
 	title := strings.TrimSpace(p.Title)
 	base := strings.ToLower(strings.TrimSuffix(path.Base(p.Path), path.Ext(p.Path)))
 	switch {
 	case p.Key == "/":
 		return Landing, true
-	case strings.Contains(segs, "tutorial") || tutWords.MatchString(title):
+	case byPath == Tutorial || tutWords.MatchString(title):
 		return Tutorial, true
-	case strings.Contains(segs, "/reference") || strings.Contains(segs, "/api") || strings.Contains(segs, "/cli") || strings.Contains(segs, "/commands") || strings.Contains(segs, "/functions/") || strings.Contains(segs, "/methods/") || strings.Contains(segs, "/glossary") || strings.Contains(segs, "/quick-reference") || refWords.MatchString(title) || referenceShaped(p):
+	case byPath == Reference || refWords.MatchString(title) || referenceShaped(p):
 		return Reference, true
-	case strings.Contains(segs, "how-to") || strings.Contains(segs, "/guides/") || howtoVerbs.MatchString(title) || steps(p) >= 3:
+	case byPath == HowTo || howtoVerbs.MatchString(title) || steps(p) >= 3:
 		return HowTo, true
-	case strings.Contains(segs, "concept") || strings.Contains(segs, "/about") || strings.Contains(segs, "overview") || expWords.MatchString(title) || base == "introduction":
+	case byPath == Explanation || expWords.MatchString(title) || base == "introduction":
 		return Explanation, true
 	case (base == "_index" || base == "index" || base == "readme") && len(p.Paragraphs) <= 3:
 		return Landing, true
 	}
 	return Explanation, true
+}
+
+// pathType is the content type a page's URL path names, or "". Segments are
+// matched whole, and words within a segment split at hyphens, so
+// "api-guides-tutorials" names tutorials but "tutorialspoint" names nothing.
+// The deepest segment that names a type decides:
+// /api/api-guides-tutorials/dictate/how-to/batch is a how-to.
+func pathType(key string) string {
+	k := strings.ToLower(key)
+	if !strings.HasPrefix(k, "/") { // live keys start with the host
+		i := strings.Index(k, "/")
+		if i < 0 {
+			return ""
+		}
+		k = k[i:]
+	}
+	segs := strings.Split(strings.Trim(k, "/"), "/")
+	for i := len(segs) - 1; i >= 0; i-- {
+		if t := segmentType(segs[i]); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func segmentType(seg string) string {
+	words := strings.FieldsFunc(seg, func(r rune) bool { return r == '-' || r == '_' || r == '.' })
+	has := func(want ...string) bool {
+		for _, w := range words {
+			for _, x := range want {
+				if w == x {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch {
+	case strings.Contains(seg, "how-to") || has("howto", "howtos"):
+		return HowTo
+	case has("tutorial", "tutorials"):
+		return Tutorial
+	case has("reference", "references", "api", "apis", "cli", "commands", "functions", "methods", "glossary"):
+		return Reference
+	case seg == "guides":
+		return HowTo
+	case has("concept", "concepts", "about", "overview"):
+		return Explanation
+	}
+	return ""
 }
 
 // referenceShaped is true for pages dominated by tables, definition lists or code identifiers.
