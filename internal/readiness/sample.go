@@ -96,8 +96,11 @@ func section(key string) string {
 	return k
 }
 
-// stratified allocates n slots across sections by largest remainder, at
-// least one per section while slots last, then takes evenly spaced pages.
+// stratified allocates n slots across sections: the entry page first, then
+// each section its whole share of n by size, then leftover slots to sections
+// that have none (small ones, biggest first), then by largest remainder. It
+// takes evenly spaced pages from each section. Sizes come first so that many
+// one-page sections can't crowd out the big ones.
 func stratified(pages []*model.Page, n int) []*model.Page {
 	groups := map[string][]*model.Page{}
 	var names []string
@@ -119,12 +122,8 @@ func stratified(pages []*model.Page, n int) []*model.Page {
 	})
 	alloc := map[string]int{}
 	left := n
-	// the entry page and one page per section first, biggest sections first
-	for _, s := range names {
-		if left == 0 {
-			break
-		}
-		alloc[s] = 1
+	if _, ok := groups["/"]; ok && left > 0 {
+		alloc["/"] = 1
 		left--
 	}
 	type rem struct {
@@ -134,17 +133,21 @@ func stratified(pages []*model.Page, n int) []*model.Page {
 	var rems []rem
 	total := len(pages)
 	for _, s := range names {
-		if left == 0 {
-			break
-		}
 		exact := float64(n) * float64(len(groups[s])) / float64(total)
-		extra := int(exact) - alloc[s]
-		if extra > 0 {
-			extra = min(extra, left, len(groups[s])-alloc[s])
+		if extra := min(int(exact)-alloc[s], left, len(groups[s])-alloc[s]); extra > 0 {
 			alloc[s] += extra
 			left -= extra
 		}
 		rems = append(rems, rem{s, exact - float64(int(exact))})
+	}
+	for _, s := range names {
+		if left == 0 {
+			break
+		}
+		if alloc[s] == 0 {
+			alloc[s] = 1
+			left--
+		}
 	}
 	sort.SliceStable(rems, func(i, j int) bool { return rems[i].r > rems[j].r })
 	for left > 0 {

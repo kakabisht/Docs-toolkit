@@ -98,7 +98,14 @@ func GraphChecks(g *graph.Graph, lr *links.Report, opt Options) []Check {
 		c := Check{ID: "llms-txt", Title: "llms.txt exists", Weight: 3}
 		if g.LLMSTxt.Found {
 			c.Status, c.Score = Pass, 1
-			c.Message = fmt.Sprintf("found at %s (%d links, %s)", g.LLMSTxt.Location, len(g.LLMSTxt.Links), humanBytes(g.LLMSTxt.Size))
+			c.Message = fmt.Sprintf("found at %s (%s", g.LLMSTxt.Location, pages_(g.LLMSTxt.Pages))
+			if n := len(g.LLMSTxt.Indexes); n > 0 {
+				c.Message += fmt.Sprintf(", with %d nested llms.txt index%s", n, map[bool]string{true: "", false: "es"}[n == 1])
+			}
+			if g.LLMSTxt.External > 0 {
+				c.Message += fmt.Sprintf(", %d links to other sites", g.LLMSTxt.External)
+			}
+			c.Message += ", " + humanBytes(g.LLMSTxt.Size) + ")"
 		} else {
 			c.Status, c.Score = Fail, 0
 			c.Message = "no llms.txt found (checked " + g.LLMSTxt.Location + ")"
@@ -288,6 +295,9 @@ func GraphChecks(g *graph.Graph, lr *links.Report, opt Options) []Check {
 		var ex []string
 		for _, n := range pages {
 			for _, cb := range n.Code {
+				if !cb.Taggable() {
+					continue
+				}
 				tot++
 				if cb.Lang == "" {
 					bad++
@@ -308,7 +318,7 @@ func GraphChecks(g *graph.Graph, lr *links.Report, opt Options) []Check {
 			c.Status = grade3(c.Score, 0.95, 0.8)
 			c.Message = fmt.Sprintf("%d of %d code blocks have no language tag", bad, tot)
 			if bad > 0 {
-				c.Fix = "Tag fenced code blocks (```bash, ```go). Agents use the tag to tell commands from output and config."
+				c.Fix = "Tag code blocks (```bash in Markdown, class=\"language-bash\" or data-language on <pre>). Agents use the tag to tell commands from output and config."
 				c.Examples = ex
 			}
 		}
@@ -379,6 +389,7 @@ type Capped struct {
 // Combine builds the final report.
 func Combine(source string, checks []Check, af *AfdocsResult, afNote string, afWeight float64) *Report {
 	r := &Report{Source: source, Checks: checks, GraphScore: GraphScore(checks), Afdocs: af, AfdocsNote: afNote}
+	r.Warnings = append(r.Warnings, af.Reconcile()...)
 	r.Score = r.GraphScore
 	if af != nil && af.Scoring != nil {
 		raw := af.Scoring.RawScore()

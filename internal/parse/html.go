@@ -3,6 +3,7 @@ package parse
 import (
 	"bytes"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -13,8 +14,10 @@ import (
 // HTML parses an HTML page. Links are taken from the main content region
 // (<main>, <article> or [role=main]) when one exists, so site-wide navigation
 // does not drown out the real link structure. Anchors come from the whole page.
+// Chars counts the text of that region, not the page's bytes: scripts,
+// styles and markup are not what a reader or an agent reads.
 func HTML(src []byte) *model.Page {
-	p := &model.Page{Format: "html", Anchors: map[string]bool{}, Chars: len(src)}
+	p := &model.Page{Format: "html", Anchors: map[string]bool{}}
 	doc, err := html.Parse(bytes.NewReader(src))
 	if err != nil {
 		p.Err = err.Error()
@@ -70,12 +73,16 @@ func HTML(src []byte) *model.Page {
 	}
 	slugs := newSlugger(StyleGitHub)
 	section := ""
-	var words int
+	var words, chars int
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		switch n.Type {
 		case html.TextNode:
-			words += len(strings.Fields(n.Data))
+			f := strings.Fields(n.Data)
+			words += len(f)
+			for _, w := range f {
+				chars += utf8.RuneCountInString(w) + 1
+			}
 		case html.ElementNode:
 			switch n.DataAtom {
 			case atom.Script, atom.Style, atom.Noscript, atom.Template:
@@ -106,7 +113,9 @@ func HTML(src []byte) *model.Page {
 				}
 			case atom.Img:
 				if src := attr(n, "src"); src != "" {
-					p.Links = append(p.Links, model.Link{Href: src, Text: attr(n, "alt"), Section: section, Image: true})
+					alt, hasAlt := attrOK(n, "alt")
+					p.Links = append(p.Links, model.Link{Href: src, Text: alt, Section: section, Image: true,
+						Decorative: hasAlt && strings.TrimSpace(alt) == ""})
 				}
 			case atom.Pre:
 				lang := ""
@@ -121,9 +130,12 @@ func HTML(src []byte) *model.Page {
 					}
 				}
 				if lang == "" {
-					lang = attr(n, "data-lang")
+					lang = firstNonEmpty(attr(n, "data-lang"), attr(n, "data-language"))
 				}
-				p.CodeBlocks = append(p.CodeBlocks, model.CodeBlock{Lang: lang, Lines: strings.Count(strings.TrimRight(textOf(n), "\n"), "\n") + 1, Content: textOf(n)})
+				code := textOf(n)
+				chars += utf8.RuneCountInString(code)
+				// a <pre> can always declare a language (class or data attribute), like a fenced block
+				p.CodeBlocks = append(p.CodeBlocks, model.CodeBlock{Lang: lang, Lines: strings.Count(strings.TrimRight(code, "\n"), "\n") + 1, Content: code, Fenced: true})
 				return
 			case atom.P:
 				if t := strings.Join(strings.Fields(textOf(n)), " "); t != "" {
@@ -156,6 +168,8 @@ func HTML(src []byte) *model.Page {
 		}
 	}
 	p.Words = words
+	p.Chars = chars
+	p.HTMLTitle = title
 	p.Title = h1
 	if p.Title == "" {
 		p.Title = title
@@ -181,12 +195,29 @@ func collectNav(n, skip *html.Node, p *model.Page) {
 func codeClass(pre *html.Node) string {
 	for c := pre.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.ElementNode && c.DataAtom == atom.Code {
-			return attr(c, "class") + " " + attr(c, "data-lang")
+			return attr(c, "class") + " " + langClass(attr(c, "data-lang")) + " " + langClass(attr(c, "data-language"))
 		}
 	}
 	// the class is sometimes on a wrapping div (highlight-go, language-go)
 	if pre.Parent != nil {
 		return attr(pre.Parent, "class")
+	}
+	return ""
+}
+
+// langClass turns a bare language name into a class codeClass's caller reads.
+func langClass(l string) string {
+	if l = strings.TrimSpace(l); l == "" {
+		return ""
+	}
+	return "language-" + l
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if strings.TrimSpace(x) != "" {
+			return strings.TrimSpace(x)
+		}
 	}
 	return ""
 }

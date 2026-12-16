@@ -1,0 +1,7 @@
+[[redirects]]
+from = "/old-home"
+to = "/docs/"
+
+[[redirects]]
+from = "https://docs.old.example.org/*"
+to = "https://docs.example.org/:splat"

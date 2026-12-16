@@ -194,6 +194,9 @@ func checkOptions(cfg config.Config, f checkFlags) (check.Options, error) {
 	if opt.IgnoreHrefs, err = compileAll(cfg.Links.IgnoreHrefs, "links.ignore_hrefs"); err != nil {
 		return opt, err
 	}
+	if opt.IgnoreFragments, err = compileAll(cfg.Links.IgnoreFragments, "links.ignore_fragments"); err != nil {
+		return opt, err
+	}
 	if len(cfg.Check.TodoPatterns) > 0 {
 		if opt.TodoPatterns, err = compileAll(cfg.Check.TodoPatterns, "check.todo_patterns"); err != nil {
 			return opt, err

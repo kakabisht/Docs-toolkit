@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -28,6 +29,27 @@ type LocalOptions struct {
 	MDXLinkProps []string          // JSX props holding link targets
 	Routes       map[string]string // content folder -> published path prefix
 	NoGit        bool              // skip git history (last-modified dates)
+	// Overlay holds page contents to read instead of the files on disk, by
+	// absolute path: a proposed edit is checked against the rest of the
+	// repository without writing it.
+	Overlay map[string][]byte
+	// Rewrites change links before they are resolved, as a link render hook does.
+	Rewrites []Rewrite
+	// IncludeDirs are folders (relative to the repository root) searched for
+	// included files after the usual places.
+	IncludeDirs []string
+	// IncludeShortcodes maps project shortcodes that wrap an include to the
+	// file they include (include_shortcodes).
+	IncludeShortcodes map[string]string
+	// RelativeURL resolves relative links from the published page before the
+	// source file's folder (links.relative: url).
+	RelativeURL bool
+	// SkipPages are globs of pages whose links the project doesn't maintain;
+	// their link findings are reported as info (links.skip_pages).
+	SkipPages []string
+	// NoProjectPolicy ignores the project's own link-check configuration
+	// (lychee, link_check_exclude_path).
+	NoProjectPolicy bool
 }
 
 var skipDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".next": true, ".docusaurus": true, "build": true, "dist": true, "public": true, "resources": true, "_site": true, "site": true}
@@ -62,7 +84,7 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		hugo = readHugoConfig(root)
 	}
 	s.Content = opt.ContentDir
-	if s.Content == "" {
+	if s.Content == "" && s.Generator == "hugo" {
 		s.Content = hugo.contentRoot(root)
 	}
 	if s.Content == "" {
@@ -71,6 +93,21 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 	s.Content = filepath.ToSlash(path.Clean(s.Content))
 	// Hugo module mounts decide where each content file is published
 	mounts := hugo.contentMounts(s.Content)
+	s.rewrites, s.includeDirs, s.relativeURL = opt.Rewrites, opt.IncludeDirs, opt.RelativeURL
+	if s.Generator == "hugo" {
+		s.docsy = hugo.Docsy
+		s.docsyFull = hugo.Docsy && !hugo.SidebarCompact
+		s.staticMounts = hugo.staticMounts()
+		s.langMounts = hugo.langMounts()
+		if hugo.InSubdir {
+			s.defaultLang = hugo.DefaultLang
+		}
+		for _, m := range mounts {
+			if m.src != "" || m.route != "/" {
+				s.routeMounts = append(s.routeMounts, routeMount{route: m.route, src: path.Join(s.Content, m.src)})
+			}
+		}
+	}
 	s.AnchorStyle = opt.AnchorStyle
 	if s.AnchorStyle == "" {
 		s.AnchorStyle = map[string]string{"mkdocs": parse.StyleMkDocs, "jekyll": parse.StyleKramdown, "sphinx": parse.StyleSphinx}[s.Generator]
@@ -78,7 +115,8 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 			s.AnchorStyle = parse.StyleGitHub
 		}
 	}
-	s.mdOpts = parse.Options{AnchorStyle: s.AnchorStyle, MDXLinkProps: opt.MDXLinkProps}
+	s.mdOpts = parse.Options{AnchorStyle: s.AnchorStyle, MDXLinkProps: opt.MDXLinkProps, IncludeShortcodes: opt.IncludeShortcodes,
+		ShortcodesInCode: s.Generator == "hugo"}
 	if s.Generator == "hugo" {
 		s.mdOpts.DefinitionTermIDs = hugoTermIDs(root)
 	}
@@ -158,9 +196,11 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		if opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages {
 			return filepath.SkipAll
 		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return nil
+		b, ok := opt.Overlay[p]
+		if !ok {
+			if b, err = os.ReadFile(p); err != nil {
+				return nil
+			}
 		}
 		pg, fm := s.parseFile(b, ext)
 		pg.Path = rel
@@ -179,17 +219,14 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		if fm.URL == "" {
 			pg.Key = applyRoutes(pg.Key, opt.Routes)
 		}
-		if s.Base != nil {
-			u := *s.Base
-			u.Path = strings.TrimSuffix(s.Base.Path, "/") + pg.Key
-			pg.URL = u.String()
-		}
-		s.resolveIncludes(pg, contentAbs, 0)
-		s.Pages = append(s.Pages, pg)
+		s.addPage(pg, contentAbs)
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if s.Generator == "hugo" && only == "" {
+		s.readOutsideMounts(hugo.outsideMounts(s.Content), opt, contentAbs)
 	}
 	s.Duplicates = dedupeKeys(s.Pages)
 	var dates map[string]int64
@@ -204,9 +241,169 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		}
 	}
 	s.index()
+	if s.docsy {
+		s.docsyLists()
+	}
 	s.LLMSTxt = s.localLLMSTxt()
 	s.loadNav(opt.NavFile)
+	s.loadRedirects()
+	s.loadPolicy(opt.SkipPages, !opt.NoProjectPolicy)
 	return s, nil
+}
+
+// addPage sets a local page's URL, pulls in its includes and adds it.
+func (s *Site) addPage(pg *model.Page, contentAbs string) {
+	if s.Base != nil {
+		u := *s.Base
+		u.Path = strings.TrimSuffix(s.Base.Path, "/") + pg.Key
+		pg.URL = u.String()
+	}
+	s.resolveIncludes(pg, contentAbs, 0)
+	s.Pages = append(s.Pages, pg)
+}
+
+// readOutsideMounts reads the pages Hugo mounts from folders outside the
+// content root, such as pages a build step copies into tmp/, and publishes
+// each at its mount's target. A mount whose folder doesn't exist is noted,
+// and links into the route it would publish are not checked.
+func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAbs string) {
+	taken := map[string]bool{}
+	for _, p := range s.Pages {
+		taken[p.Key] = true
+	}
+	var missing []string
+	for _, m := range mounts {
+		t, _ := targetRel(m.Target)
+		abs := filepath.Join(s.Root, filepath.FromSlash(m.Source))
+		fi, err := os.Stat(abs)
+		if err != nil {
+			missing = append(missing, m.Source)
+			if r := routeOf(t); r != "/" {
+				s.unbuilt = append(s.unbuilt, r)
+			}
+			continue
+		}
+		s.routeMounts = append(s.routeMounts, routeMount{route: "/" + t, src: m.Source})
+		add := func(file, rel, repoPath string) {
+			ext := strings.ToLower(path.Ext(file))
+			if !pageExts[ext] || !keep(rel, opt.Include, opt.Exclude) || (opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages) {
+				return
+			}
+			b, ok := opt.Overlay[file]
+			if !ok {
+				if b, err = os.ReadFile(file); err != nil {
+					return
+				}
+			}
+			pg, fm := s.parseFile(b, ext)
+			pg.Path, pg.RepoPath, pg.Source = rel, repoPath, "local"
+			pg.Key = localRoute(rel, fm, s.Generator)
+			if fm.URL == "" {
+				pg.Key = applyRoutes(pg.Key, opt.Routes)
+			}
+			if taken[pg.Key] {
+				return // a file in the content root publishes this route
+			}
+			taken[pg.Key] = true
+			s.addPage(pg, contentAbs)
+		}
+		if !fi.IsDir() {
+			add(abs, t, m.Source)
+			continue
+		}
+		_ = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			name := d.Name()
+			if d.IsDir() {
+				if p != abs && (name == "node_modules" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if strings.HasPrefix(name, "_") && !IsIndexFile(name) {
+				return nil
+			}
+			within, _ := filepath.Rel(abs, p)
+			within = filepath.ToSlash(within)
+			if !hugoFilesAllow(within, m.Files) {
+				return nil
+			}
+			add(p, path.Join(t, within), path.Join(m.Source, within))
+			return nil
+		})
+	}
+	if len(missing) > 0 {
+		s.Notes = append(s.Notes, fmt.Sprintf("%d Hugo mounts publish folders that don't exist yet (%s): a build step creates them. Their pages aren't checked and links into them aren't checked either; run the site's build step first to include them.", len(missing), listFew(missing, 3)))
+	}
+}
+
+// listFew joins up to n items and says how many more there are.
+func listFew(items []string, n int) string {
+	if len(items) <= n {
+		return strings.Join(items, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(items[:n], ", "), len(items)-n)
+}
+
+// docsyLists adds the links Docsy writes on a section page (_index.md): a
+// list of the section's pages and subsections, unless the section sets
+// no_list. Pages that set hide_summary are left out, and drafts are not
+// published. A page in a folder without an _index.md belongs to the nearest
+// section above it, as in Hugo.
+func (s *Site) docsyLists() {
+	sections := map[string]*model.Page{}
+	for _, p := range s.Pages {
+		if p.Path != "" && isBranchIndex(p.Path) {
+			sections[path.Dir(p.Path)] = p
+		}
+	}
+	for _, p := range s.Pages {
+		if p.Path == "" || p.Draft || fmBool(p, "hide_summary") {
+			continue
+		}
+		d := path.Dir(p.Path)
+		if isBranchIndex(p.Path) {
+			if d == "." {
+				continue
+			}
+			d = path.Dir(d)
+		}
+		var sec *model.Page
+		for {
+			if x, ok := sections[d]; ok {
+				sec = x
+				break
+			}
+			if d == "." || d == "/" || d == "" {
+				break
+			}
+			d = path.Dir(d)
+		}
+		// the home page is a landing page, not a section list
+		if sec == nil || sec == p || sec.Key == "/" || fmBool(sec, "no_list") {
+			continue
+		}
+		sec.Links = append(sec.Links, model.Link{Href: p.Key, Text: p.Title, Generated: true})
+	}
+}
+
+// isBranchIndex reports whether p is a Hugo section page (_index.md).
+func isBranchIndex(p string) bool {
+	return strings.EqualFold(strings.TrimSuffix(path.Base(p), path.Ext(p)), "_index")
+}
+
+// fmBool reads a boolean front matter key, at the top level or under params.
+func fmBool(p *model.Page, key string) bool {
+	if b, ok := p.FrontMatter[key].(bool); ok {
+		return b
+	}
+	if params, ok := p.FrontMatter["params"].(map[string]any); ok {
+		b, _ := params[key].(bool)
+		return b
+	}
+	return false
 }
 
 func (s *Site) parseFile(b []byte, ext string) (*model.Page, parse.FrontMatter) {
@@ -427,7 +624,7 @@ func detectGenerator(root string) string {
 		gen   string
 		files []string
 	}{
-		{"hugo", []string{"hugo.toml", "hugo.yaml", "hugo.yml", "hugo.json", "config/_default/hugo.toml"}},
+		{"hugo", []string{"hugo.toml", "hugo.yaml", "hugo.yml", "hugo.json", "config/_default/hugo.toml", "config/_default/hugo.yaml", "config/_default/hugo.yml", "config/_default/hugo.json"}},
 		{"docusaurus", []string{"docusaurus.config.js", "docusaurus.config.ts", "docusaurus.config.mjs"}},
 		{"mkdocs", []string{"mkdocs.yml", "mkdocs.yaml"}},
 		{"sphinx", []string{"conf.py", "docs/conf.py", "source/conf.py"}},
@@ -449,7 +646,7 @@ func detectGenerator(root string) string {
 var termIDRe = regexp.MustCompile(`(?i)autoDefinitionTermID["']?\s*[:=]\s*true`)
 
 func hugoTermIDs(root string) bool {
-	for _, f := range []string{"hugo.toml", "hugo.yaml", "hugo.yml", "hugo.json", "config.toml", "config/_default/hugo.toml", "config/_default/markup.toml"} {
+	for _, f := range []string{"hugo.toml", "hugo.yaml", "hugo.yml", "hugo.json", "config.toml", "config/_default/hugo.toml", "config/_default/hugo.yaml", "config/_default/hugo.yml", "config/_default/markup.toml", "config/_default/markup.yaml"} {
 		if b, err := os.ReadFile(filepath.Join(root, f)); err == nil && termIDRe.Match(b) {
 			return true
 		}
@@ -482,6 +679,19 @@ func (s *Site) resolveIncludes(pg *model.Page, contentAbs string, depth int) {
 			cands = append(cands, path.Join(dir, target))
 		}
 		cands = append(cands, path.Join(s.Content, target), target)
+		if inc.Kind == "shortcode" && !strings.HasPrefix(inc.Target, "/") && !strings.HasPrefix(inc.Target, ".") {
+			// Hugo sites such as opentelemetry.io look an include up in the
+			// _includes folder of the page's section, then of each section above
+			for d := path.Dir(pg.Path); ; d = path.Dir(d) {
+				cands = append(cands, path.Join(s.Content, d, "_includes", target))
+				if d == "." || d == "/" || d == "" {
+					break
+				}
+			}
+		}
+		for _, d := range s.includeDirs {
+			cands = append(cands, path.Join(d, target))
+		}
 		for _, c := range cands {
 			for _, ext := range []string{"", ".md", ".mdx", ".adoc"} {
 				if actual, ok := s.files[strings.ToLower(path.Clean(c+ext))]; ok {
@@ -505,19 +715,29 @@ func (s *Site) resolveIncludes(pg *model.Page, contentAbs string, depth int) {
 			pg.Anchors[a] = true
 		}
 		// headings stay with the partial: their position in the page is unknown
+		inCond := conditionalLines(b)
 		for _, l := range sub.Links {
 			if l.From == "" {
 				l.From = inc.Path
 				l.FromModule = inc.Kind == "import"
+				l.Conditional = inCond(l.Line)
 			}
 			pg.Links = append(pg.Links, l)
 		}
 		pg.CodeBlocks = append(pg.CodeBlocks, sub.CodeBlocks...)
 		pg.InlineCode = append(pg.InlineCode, sub.InlineCode...)
-		pg.Paragraphs = append(pg.Paragraphs, sub.Paragraphs...)
+		for _, para := range sub.Paragraphs {
+			if para.From == "" {
+				para.From = inc.Path
+			}
+			pg.Paragraphs = append(pg.Paragraphs, para)
+		}
 		pg.Words += sub.Words
 		// nested includes resolve relative to the partial
 		subPage := &model.Page{RepoPath: inc.Path, Anchors: pg.Anchors, Includes: sub.Includes}
+		if rel, ok := strings.CutPrefix(inc.Path, s.Content+"/"); ok {
+			subPage.Path = rel // nested includes are looked up from the partial's section
+		}
 		s.resolveIncludes(subPage, contentAbs, depth+1)
 		pg.Links = append(pg.Links, subPage.Links...)
 		for _, si := range subPage.Includes {
@@ -526,4 +746,47 @@ func (s *Site) resolveIncludes(pg *model.Page, contentAbs string, depth int) {
 		}
 	}
 	pg.Includes = append(incs, nested...)
+}
+
+// tmplAction matches the Go template actions that open and close a block.
+var tmplAction = regexp.MustCompile(`\{\{-?\s*(if|with|range|block|define|end)\b[^}]*\}\}`)
+
+// conditionalLines reports whether a line of an included file is inside a
+// template {{ if }} or {{ with }} block. Hugo include partials that take
+// parameters use them, so what such a block holds renders on some including
+// pages only.
+func conditionalLines(b []byte) func(line int) bool {
+	type span struct{ from, to int }
+	var spans []span
+	if bytes.Contains(b, []byte("{{")) {
+		type open struct {
+			cond bool
+			line int
+		}
+		var stack []open
+		lineAt := func(off int) int { return 1 + bytes.Count(b[:off], []byte("\n")) }
+		for _, m := range tmplAction.FindAllSubmatchIndex(b, -1) {
+			kw := string(b[m[2]:m[3]])
+			if kw != "end" {
+				stack = append(stack, open{kw == "if" || kw == "with", lineAt(m[0])})
+				continue
+			}
+			if len(stack) == 0 {
+				continue
+			}
+			top := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if top.cond {
+				spans = append(spans, span{top.line, lineAt(m[0])})
+			}
+		}
+	}
+	return func(line int) bool {
+		for _, s := range spans {
+			if line >= s.from && line <= s.to {
+				return true
+			}
+		}
+		return false
+	}
 }

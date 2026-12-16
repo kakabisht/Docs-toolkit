@@ -1,6 +1,7 @@
 package parse
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -124,5 +125,29 @@ func TestDiscovery(t *testing.T) {
 	}
 	if s := RobotsSitemaps([]byte("User-agent: *\nSitemap: https://x/sm.xml\n")); len(s) != 1 {
 		t.Errorf("robots: %v", s)
+	}
+}
+
+func TestHTMLCodeLanguagesTitleAndSize(t *testing.T) {
+	p := HTML([]byte(`<html><head><title>May 2, 2026 | Docs</title><script>` + strings.Repeat("x", 90000) + `</script></head><body><main><h1>Change Log</h1>
+<pre data-language="python"><code>a</code></pre>
+<pre><code data-language="go">b</code></pre>
+<pre><code data-lang="yaml">c</code></pre>
+<pre>d</pre></main></body></html>`))
+	var langs []string
+	for _, c := range p.CodeBlocks {
+		langs = append(langs, c.Lang)
+		if !c.Taggable() {
+			t.Errorf("a <pre> can declare a language: %+v", c)
+		}
+	}
+	if strings.Join(langs, ",") != "python,go,yaml," {
+		t.Errorf("languages %q", langs)
+	}
+	if p.Title != "Change Log" || p.HTMLTitle != "May 2, 2026 | Docs" {
+		t.Errorf("title %q, <title> %q", p.Title, p.HTMLTitle)
+	}
+	if p.Chars > 100 {
+		t.Errorf("chars %d: the script counted", p.Chars)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
@@ -93,5 +94,44 @@ func TestPreviewDropsHostChecks(t *testing.T) {
 	}
 	if af.Scoring.Cap == nil || af.Scoring.Cap.CheckID != "llms-txt-exists" {
 		t.Error("a cap from a repository check must stay")
+	}
+}
+
+// Many one-page sections must not crowd out the big ones.
+func TestSampleSizeBeforeSmallSections(t *testing.T) {
+	secs := map[string]int{"voice-agents": 176, "api-reference": 300, "changelog": 76}
+	for i := 0; i < 17; i++ {
+		secs[fmt.Sprintf("creative-%02d", i)] = 1
+	}
+	sm := SamplePages(site(secs), 50, 2000)
+	small := 0
+	for i := 0; i < 17; i++ {
+		small += sm.Sections[fmt.Sprintf("creative-%02d", i)]
+	}
+	if sm.Size != 50 || sm.Sections["api-reference"] < 25 || sm.Sections["voice-agents"] < 15 || sm.Sections["changelog"] < 6 || small > 5 {
+		t.Errorf("size %d, sections %v (one-page sections %d)", sm.Size, sm.Sections, small)
+	}
+}
+
+func TestReconcileDropsContradictedDiagnostic(t *testing.T) {
+	var af AfdocsResult
+	if err := json.Unmarshal([]byte(`{"results":[{"id":"llms-txt-directive-html","status":"warn","message":"llms.txt directive found in HTML of 49 of 50 pages (1 missing)"}],
+		"scoring":{"overall":98,"diagnostics":[
+			{"id":"markdown-partially-discoverable","severity":"warning","message":"Your site serves markdown and supports content negotiation, but has no agent-facing directive on HTML pages pointing to llms.txt."},
+			{"id":"dynamic-content-rendered-statically","severity":"warning","message":"6 generated pages"}]}}`), &af); err != nil {
+		t.Fatal(err)
+	}
+	r := Combine("x", nil, &af, "", 1)
+	if len(af.Scoring.Diagnostics) != 1 || af.Scoring.Diagnostics[0].ID != "dynamic-content-rendered-statically" {
+		t.Errorf("diagnostics: %+v", af.Scoring.Diagnostics)
+	}
+	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "found one on 49 of 50 pages") {
+		t.Errorf("warnings: %v", r.Warnings)
+	}
+	af.Results[0].Message = "llms.txt directive found in HTML of 3 of 50 pages (47 missing)"
+	af.Scoring.Diagnostics = append(af.Scoring.Diagnostics, af.Scoring.Diagnostics[0])
+	af.Scoring.Diagnostics[0].ID, af.Scoring.Diagnostics[0].Message = "markdown-partially-discoverable", "has no agent-facing directive on HTML pages"
+	if notes := af.Reconcile(); notes != nil || len(af.Scoring.Diagnostics) != 2 {
+		t.Errorf("dropped a diagnostic the check agrees with: %v", notes)
 	}
 }

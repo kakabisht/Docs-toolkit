@@ -26,9 +26,22 @@ type PassageInput struct {
 // get_passage (one passage by file and line). Each result starts with a
 // "Source: file, lines" line so clients can cite it.
 func NewServer(srcs []draft.Source, name, version string) *mcp.Server {
+	return NewServerWith(srcs, name, version, nil)
+}
+
+// NewServerWith is NewServer plus, when pt is not nil, the page tools of a
+// docs repository: outline, read_block, guide, check_page and propose_edit.
+func NewServerWith(srcs []draft.Source, name, version string, pt *PageTools) *mcp.Server {
+	instructions := "Product documentation and knowledge base passages. Use search_docs to find passages; cite the Source line of each."
+	if pt != nil {
+		instructions = pageInstructions
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: name, Version: version}, &mcp.ServerOptions{
-		Instructions: "Product documentation and knowledge base passages. Use search_docs to find passages; cite the Source line of each.",
+		Instructions: instructions,
 	})
+	if pt != nil {
+		pt.register(s)
+	}
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(s, &mcp.Tool{Name: "search_docs", Description: fmt.Sprintf("Search %d passages of product documentation. Returns the best matches, each starting with a Source: line.", len(srcs)), Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, any, error) {

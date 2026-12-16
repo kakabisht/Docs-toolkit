@@ -56,8 +56,9 @@ func init() {
 	reg("heading-multiple-h1", Structure, Warning, "Page has more than one H1 (the title counts as the H1)")
 	reg("heading-empty", Structure, Error, "Heading has no text")
 	reg("title-duplicate", Structure, Warning, "Another page has the same title")
-	reg("code-missing-language", Structure, Warning, "Fenced code block has no language")
+	reg("code-missing-language", Structure, Warning, "Code block has no language (fenced Markdown or HTML <pre>)")
 	reg("content-todo", Structure, Warning, "Leftover TODO, FIXME or placeholder marker")
+	reg("content-todo-mention", Structure, Info, "Running text mentions TODO or FIXME (quoted, or after \"the\" or \"a\"): probably about a marker, not a leftover one")
 	reg("include-missing", Structure, Error, "Included or imported file does not exist")
 	// metadata
 	reg("frontmatter-invalid", Metadata, Error, "Front matter does not parse")

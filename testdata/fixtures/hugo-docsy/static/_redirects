@@ -1,0 +1,2 @@
+# Netlify rules
+/legacy/*  /docs/:splat  301

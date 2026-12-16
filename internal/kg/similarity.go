@@ -36,23 +36,29 @@ func tokens(s string) []string {
 	return out
 }
 
-func pageText(p *model.Page) (weighted []string, prose string) {
+// pageText returns the words similarity is computed on and the page's own
+// prose, for overlap. Text from includes counts for similarity but not for
+// overlap: it is written once and reused, which is not duplication.
+func pageText(p *model.Page) (weighted []string, own string) {
 	// title and headings count three times, as authors put the topic there
 	head := p.Title
 	for _, h := range p.Headings {
 		head += " " + h.Text
 	}
-	var sb strings.Builder
+	var all, mine strings.Builder
 	for _, para := range p.Paragraphs {
-		sb.WriteString(para.Text)
-		sb.WriteByte(' ')
+		all.WriteString(para.Text)
+		all.WriteByte(' ')
+		if para.From == "" {
+			mine.WriteString(para.Text)
+			mine.WriteByte(' ')
+		}
 	}
-	prose = sb.String()
 	t := tokens(head)
 	weighted = append(append(append(weighted, t...), t...), t...)
 	weighted = append(weighted, tokens(p.Description)...)
-	weighted = append(weighted, tokens(prose)...)
-	return weighted, prose
+	weighted = append(weighted, tokens(all.String())...)
+	return weighted, mine.String()
 }
 
 // similarity adds related-to edges (TF-IDF cosine over title, headings and

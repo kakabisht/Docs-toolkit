@@ -1,0 +1,12 @@
+# A Hugo site in the style of opentelemetry.io: Docsy, a second language,
+# pages mounted from tmp/ (a build step copies them there) and static mounts.
+baseURL: https://docs.example.org
+title: Example
+theme: [docsy/theme]
+defaultContentLanguage: en
+languages:
+  en: { label: English }
+  zh: { label: 中文 }
+params:
+  ui:
+    sidebar_menu_compact: true

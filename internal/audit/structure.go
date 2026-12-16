@@ -46,6 +46,12 @@ func (a *auditor) contentTypes() {
 	}
 	d.Score = share(declared, len(a.pages))
 	d.Summary = fmt.Sprintf("%s pages declare a content type", pct(declared, len(a.pages)))
+	if declared == 0 && a.s.Mode == crawl.Live {
+		// a live site has no front matter: nothing could have declared one
+		d.Scored = false
+		d.Items = nil
+		d.Summary = "Not scored: a live site's pages don't carry content types. Map URL globs to types in graph.content_types, or audit the repository"
+	}
 	keys := make([]string, 0, len(dist))
 	for k := range dist {
 		keys = append(keys, k)
@@ -251,8 +257,9 @@ func (a *auditor) titles() {
 			files = append(files, fileOf(p))
 			bad[p.Key] = true
 		}
+		sort.Strings(files)
 		for _, p := range ps {
-			d.item(p, 1, 0.5, fmt.Sprintf("Title %q is shared by %d pages: %s", p.Title, len(ps), strings.Join(files, ", ")), "Make each title say what is different about the page.")
+			d.item(p, 1, 0.5, fmt.Sprintf("Title %q is shared by %d pages: %s", p.Title, len(ps), listSome(files, 5)), "Make each title say what is different about the page.")
 		}
 	}
 	d.Score = share(len(a.pages)-len(bad), len(a.pages))
@@ -352,10 +359,35 @@ func (a *auditor) metadata() {
 			strings.Join(a.opt.RequiredMeta, ", "), strings.Join(a.opt.RecommendedMeta, ", ")))
 	var total float64
 	have := map[string]int{}
+	// On a live site only title and description come from the HTML; a field
+	// no page has is one the site can't supply, so it is left out of the score.
+	required, recommended := a.opt.RequiredMeta, a.opt.RecommendedMeta
+	var unscored []string
+	if a.s.Mode == crawl.Live {
+		keep := func(fields []string) []string {
+			var out []string
+			for _, f := range fields {
+				found := f == "title" || f == "description"
+				for _, p := range a.pages {
+					if found {
+						break
+					}
+					found = fieldPresent(p, f)
+				}
+				if found {
+					out = append(out, f)
+				} else {
+					unscored = append(unscored, f)
+				}
+			}
+			return out
+		}
+		required, recommended = keep(required), keep(recommended)
+	}
 	for _, p := range a.pages {
 		req, rec := 0, 0
 		var missReq, missRec []string
-		for _, f := range a.opt.RequiredMeta {
+		for _, f := range required {
 			if fieldPresent(p, f) {
 				req++
 				have[f]++
@@ -363,7 +395,7 @@ func (a *auditor) metadata() {
 				missReq = append(missReq, f)
 			}
 		}
-		for _, f := range a.opt.RecommendedMeta {
+		for _, f := range recommended {
 			if fieldPresent(p, f) {
 				rec++
 				have[f]++
@@ -372,12 +404,12 @@ func (a *auditor) metadata() {
 			}
 		}
 		sc := 0.0
-		if n := len(a.opt.RequiredMeta); n > 0 {
+		if n := len(required); n > 0 {
 			sc += 0.7 * float64(req) / float64(n)
 		} else {
 			sc += 0.7
 		}
-		if n := len(a.opt.RecommendedMeta); n > 0 {
+		if n := len(recommended); n > 0 {
 			sc += 0.3 * float64(rec) / float64(n)
 		} else {
 			sc += 0.3
@@ -393,23 +425,33 @@ func (a *auditor) metadata() {
 		d.Score = round1(100 * total / float64(len(a.pages)))
 	}
 	var parts []string
-	for _, f := range append(append([]string{}, a.opt.RequiredMeta...), a.opt.RecommendedMeta...) {
+	for _, f := range append(append([]string{}, required...), recommended...) {
 		parts = append(parts, fmt.Sprintf("%s %s", f, pct(have[f], len(a.pages))))
 		d.metric(f, "%s", pct(have[f], len(a.pages)))
 	}
 	d.Summary = strings.Join(parts, "; ")
+	if len(unscored) > 0 {
+		d.Summary += fmt.Sprintf("; not scored: %s (no page on the live site has them; audit the repository to score them)", strings.Join(unscored, ", "))
+		d.metric("not scored", "%s", strings.Join(unscored, ", "))
+	}
 }
 
 func (a *auditor) duplication() {
 	d := a.dim("duplication", "Duplication", Structure,
 		"Share of pages not involved in an overlap (half or more of the shorter page's five-word sequences repeated on another page) or a duplicated description.")
 	involved := map[string]bool{}
+	links := a.contentLinks()
+	listings := 0
 	for _, e := range a.g.Edges {
 		if e.Type != kg.EOverlaps {
 			continue
 		}
 		from, to := a.s.Page(pageKey(e.From)), a.s.Page(pageKey(e.To))
 		if from == nil || to == nil {
+			continue
+		}
+		if a.listing(from, to, links) || a.listing(to, from, links) {
+			listings++ // an index that quotes its entries, such as a changelog
 			continue
 		}
 		involved[from.Key], involved[to.Key] = true, true
@@ -436,6 +478,38 @@ func (a *auditor) duplication() {
 	}
 	d.Score = share(len(a.pages)-len(involved), len(a.pages))
 	d.Summary = fmt.Sprintf("%d pages overlap with another page or share its description", len(involved))
+	if listings > 0 {
+		d.metric("listing overlaps left out", "%d (a page that links to its child pages, or a landing page, repeating their text)", listings)
+	}
+}
+
+// contentLinks returns the content links between pages, as from -> to.
+func (a *auditor) contentLinks() map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for _, e := range a.g.Edges {
+		if e.Type == kg.ELinksTo && !e.Broken {
+			out[[2]string{pageKey(e.From), pageKey(e.To)}] = true
+		}
+	}
+	return out
+}
+
+// listing reports whether index lists entry: it links to it, and entry sits
+// under index's URL or index is a landing page. Its text repeating the
+// entry's is how listings work, not duplication.
+func (a *auditor) listing(index, entry *model.Page, links map[[2]string]bool) bool {
+	if !links[[2]string{index.Key, entry.Key}] {
+		return false
+	}
+	return a.isLanding(index) || strings.HasPrefix(entry.Key, strings.TrimSuffix(index.Key, "/")+"/")
+}
+
+// listSome joins up to n items and says how many more there are.
+func listSome(items []string, n int) string {
+	if len(items) <= n {
+		return strings.Join(items, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(items[:n], ", "), len(items)-n)
 }
 
 func (a *auditor) terminology() {
@@ -600,10 +674,13 @@ func (a *auditor) freshness() {
 		}
 	}
 	var parts []float64
-	parts = append(parts, share(owned, len(a.pages)))
-	d.metric("pages with an owner", "%s", pct(owned, len(a.pages)))
-	if owned == 0 {
-		d.item(nil, 0, 0.3, "No page has an owner", "Add a CODEOWNERS file or an owner field.")
+	ownerScored := owned > 0 || a.s.Mode != crawl.Live // a live site has no front matter or CODEOWNERS
+	if ownerScored {
+		parts = append(parts, share(owned, len(a.pages)))
+		d.metric("pages with an owner", "%s", pct(owned, len(a.pages)))
+		if owned == 0 {
+			d.item(nil, 0, 0.3, "No page has an owner", "Add a CODEOWNERS file or an owner field.")
+		}
 	}
 	if dated > 0 {
 		parts = append(parts, share(fresh, dated))
@@ -611,12 +688,20 @@ func (a *auditor) freshness() {
 	} else {
 		a.r.Notes = append(a.r.Notes, "No git history was available, so freshness is not scored.")
 	}
+	if len(parts) == 0 {
+		d.Scored = false
+		d.Summary = "Not scored: a live site shows no owners or change history. Audit the repository to score ownership and freshness"
+		return
+	}
 	var sum float64
 	for _, p := range parts {
 		sum += p
 	}
 	d.Score = round1(sum / float64(len(parts)))
 	d.Summary = fmt.Sprintf("%s pages have an owner", pct(owned, len(a.pages)))
+	if !ownerScored {
+		d.Summary = "owners not scored (a live site shows none)"
+	}
 	if dated > 0 {
 		d.Summary += fmt.Sprintf("; %s changed within %d days", pct(fresh, dated), a.opt.StaleDays)
 	} else {

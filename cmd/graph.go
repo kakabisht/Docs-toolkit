@@ -192,11 +192,17 @@ func newGraphStats() *cobra.Command {
 }
 
 func printKGStats(w io.Writer, g *kg.Graph, st kg.Stats, top int) {
+	// a page by title and file (the file is what an editor opens), or route
 	label := func(id string) string {
-		if n := g.Node(id); n != nil && n.Label != "" && n.Label != strings.TrimPrefix(id, "page:") {
-			return fmt.Sprintf("%s (%s)", n.Label, strings.TrimPrefix(id, "page:"))
+		where := strings.TrimPrefix(id, "page:")
+		n := g.Node(id)
+		if n != nil && n.Props["path"] != "" {
+			where = n.Props["path"]
 		}
-		return strings.TrimPrefix(id, "page:")
+		if n != nil && n.Label != "" && n.Label != where {
+			return fmt.Sprintf("%s (%s)", n.Label, where)
+		}
+		return where
 	}
 	list := func(title string, ids []string) {
 		fmt.Fprintf(w, "\n%s: %d\n", title, len(ids))

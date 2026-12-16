@@ -58,7 +58,8 @@ These work with every command. Flags override the [configuration file](configura
 | [`convert`](#docsbot-convert) | AsciiDoc to Markdown |
 | [`draft`](#docsbot-draft) | cited drafts and their review |
 | [`agent`](#docsbot-agent) | the documentation agent |
-| [`mcp serve`](#docsbot-mcp-serve) | serve docs over the Model Context Protocol |
+| [`mcp serve`](#docsbot-mcp-serve) | serve docs over the Model Context Protocol: search, checks, audit, page outlines and edit proposals |
+| [`proposals`](#docsbot-proposals) | review edits proposed over MCP: list, show, apply or reject |
 | [`serve`](#docsbot-serve) | development helper: serve a folder as a live site |
 | `completion` | generate a shell completion script (`bash`, `zsh`, `fish`, `powershell`) |
 
@@ -402,8 +403,12 @@ docsbot agent approve DIR [flags]
 
 ## docsbot mcp serve
 
-Run an MCP server with the read-only tools `search_docs` and `get_passage`, over stdio by
-default.
+Run an MCP server over stdio by default. It always offers `search_docs` and `get_passage`.
+With a repository it also offers the tools that find problems (`check`, `links`, `audit`,
+`agent_ready`, `graph_stats`, `graph_explain`, `doc_gaps`) and the page tools (`outline`,
+`read_block`, `check_page`, `guide`). With `--propose` it adds `propose_edit`. No tool changes
+a page. Nothing is fetched from the network unless the server is started with `--network`.
+See [Serve docs over MCP](../solutions/mcp.md#tools).
 
 ```text
 docsbot mcp serve [SOURCE] [flags]
@@ -414,6 +419,31 @@ docsbot mcp serve [SOURCE] [flags]
 | `--kb` | | folders or files of Markdown, AsciiDoc, reST or text to serve (repeatable) |
 | `--no-repo` | | serve only `--kb`, not the repository's pages |
 | `--http` | | serve Streamable HTTP on this local address instead of stdio |
+| `--propose` | | offer `propose_edit`: checked edits saved in `.docsbot/proposals` for a person to apply; not with `--no-repo` |
+| `--network` | | let `check` and `links` fetch external URLs, and `agent_ready` run AFDocs, when a call asks; not with `--no-repo` |
+
+## docsbot proposals
+
+Review edits proposed over MCP. Each proposal is a pair of files in `.docsbot/proposals`:
+`ID.json` (the edit, its summary and the warnings it adds) and `ID.patch` (a unified diff).
+
+```text
+docsbot proposals list [flags]
+docsbot proposals show ID [flags]
+docsbot proposals apply ID... [flags]
+docsbot proposals reject ID... [flags]
+```
+
+| Subcommand | Does |
+| --- | --- |
+| `list` | open proposals with id, date, page and summary; `[stale]` when the page changed since; `-f json` for JSON |
+| `show` | a proposal's summary, the warnings it adds, and its diff |
+| `apply` | writes the page and moves the proposal to `applied/`; refused (exit 2) if the page changed since, or is a symlink to a file outside the repository |
+| `reject` | moves the proposal to `rejected/` without changing the page |
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--repo` | `.` | the folder given to `mcp serve`; `.docsbot/proposals` is looked for there and in its parents |
 
 ## docsbot serve
 

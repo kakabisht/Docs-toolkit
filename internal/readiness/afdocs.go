@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -110,6 +112,44 @@ func RunAfdocs(ctx context.Context, cmd, url string, extra []string, timeout tim
 		return nil, fmt.Errorf("afdocs failed: %v: %s", runErr, msg)
 	}
 	return nil, fmt.Errorf("afdocs returned no JSON report: %s", msg)
+}
+
+var pagesOf = regexp.MustCompile(`(\d+) of (\d+) pages`)
+
+// Reconcile drops afdocs diagnostics that afdocs' own check results
+// contradict, and returns a note for each. markdown-partially-discoverable
+// says HTML pages carry no llms.txt directive; it is dropped when
+// llms-txt-directive-html found the directive on most pages.
+func (af *AfdocsResult) Reconcile() []string {
+	if af == nil || af.Scoring == nil {
+		return nil
+	}
+	found, of := 0, 0
+	for _, r := range af.Results {
+		if r.ID != "llms-txt-directive-html" {
+			continue
+		}
+		if m := pagesOf.FindStringSubmatch(r.Message); m != nil {
+			found, _ = strconv.Atoi(m[1])
+			of, _ = strconv.Atoi(m[2])
+		} else if r.Status == "pass" {
+			found, of = 1, 1
+		}
+	}
+	if of == 0 || found*2 <= of {
+		return nil
+	}
+	var notes []string
+	kept := af.Scoring.Diagnostics[:0]
+	for _, d := range af.Scoring.Diagnostics {
+		if d.ID == "markdown-partially-discoverable" && strings.Contains(strings.ToLower(d.Message), "no agent-facing directive") {
+			notes = append(notes, fmt.Sprintf("Left out afdocs diagnostic %s: it says HTML pages have no llms.txt directive, but afdocs' llms-txt-directive-html check found one on %d of %d pages.", d.ID, found, of))
+			continue
+		}
+		kept = append(kept, d)
+	}
+	af.Scoring.Diagnostics = kept
+	return notes
 }
 
 // RawScore is afdocs' score before any cap: earned over possible points,

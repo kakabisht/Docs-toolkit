@@ -37,8 +37,37 @@ from the site root, as pretty URLs, and as full URLs to `base_url`. Navigation c
 
 On a live site, docsbot reads `llms.txt`, then the sitemaps listed in `robots.txt`, then
 follows internal links up to `--max-pages`. It waits 100 ms between requests to a host,
-makes at most eight at a time, honours `Retry-After` on `429`, and caches responses on disk
-for six hours.
+makes at most eight at a time and two to one host (`links.external_per_host`), honours
+`Retry-After` on `429`, and caches responses on disk for six hours.
+
+## Hugo and Docsy sites
+
+docsbot reads a Hugo site's configuration (`hugo.toml`, `hugo.yaml` or `hugo.json`, at the
+root or in `config/_default/`) and checks the site Hugo builds, not only the content folder:
+
+- **Module mounts.** Folders mounted into `content` are read at their published path,
+  including folders outside the content root. When a mounted folder doesn't exist yet,
+  because a build step creates it, docsbot says so, and neither its pages nor links into
+  them are checked. Run the build step first to include them. Static mounts are searched for
+  images.
+- **Languages.** Mounts for other languages are left out, and links to other languages'
+  pages, such as `/zh/`, resolve to them.
+- **Redirects.** A link to a path that a redirect serves is a `link-redirect`, not a missing
+  page. See [`link-redirect`](../reference/rules.md#links) for where redirects are read
+  from.
+- **Relative links.** Hugo publishes `page.md` at `page/`. A relative image that isn't next
+  to the file is looked up from the page's URL. For relative page links, see
+  [`links.relative`](../reference/configuration.md#links).
+- **Includes.** Included files are read into the page, from the `_includes` folders above
+  it too. See [Includes](../reference/configuration.md#includes).
+- **Comments.** Text in a `{{< comment >}}` or `{{% comment %}}` shortcode is not checked.
+- **Docsy.** The child-page list Docsy writes on a section page counts as links to those
+  pages, so they aren't orphans.
+
+docsbot also follows the project's own link-check settings: links that the lychee
+configuration excludes are not checked, and link findings on pages it skips (lychee
+`exclude_path`, `link_check_exclude_path` front matter) are `info`. See
+[`links.project_policy`](../reference/configuration.md#links).
 
 ## Narrow the run
 
@@ -126,6 +155,16 @@ matched against the raw href.
 
 **Pages reported as orphans that are meant to be entry points.** List their routes in
 `check.entry_pages`.
+
+**Anchors a script adds.** Some anchors exist only after a script runs in the browser.
+List them in `links.ignore_fragments`, for example `^type-`. External fragments that aren't
+element ids are never checked: line and comment links (`#L10`, `#issuecomment-…`,
+`#diff-…`), text fragments (`#:~:text=…`), app state (fragments with `=` or `&`, or that
+start with `/` or `!`) and GitHub's `#readme`.
+
+**Anchors on GitHub.** GitHub adds heading ids to repository pages in the browser. With
+`--external-anchors`, docsbot reads the anchors of a repository's home page, a Markdown file
+under `/blob/` or a folder under `/tree/` from the raw Markdown instead.
 
 ## Related
 

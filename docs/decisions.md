@@ -283,3 +283,77 @@ still runs end to end, with extractive drafts and the deterministic checks.
   SHA-256 of `draft.md`; an edit after evaluation needs a new evaluation, and an
   edit after approval a new approval. Publishing writes new pages only and never
   overwrites one; changes to existing pages are proposed, not applied.
+
+## D19. Edits over MCP are proposals
+
+`docsbot mcp serve --propose` lets an assistant edit pages the way it would edit
+a shared document, with every change checked first. It never writes a page: an
+accepted edit is saved as a proposal (`ID.json` and a unified diff `ID.patch`) in
+`.docsbot/proposals`, and a person applies it with `docsbot proposals apply`
+(decided by the project owner). This keeps D18's rule that changes to existing
+pages are proposed, not applied.
+
+- **Edits name what was read.** `outline` gives each block an id (`b4`, by
+  position) and a hash of its text, and the page a `rev` (a hash of the file).
+  An edit passes the `rev`, and each block replace or delete passes the block's
+  hash. If either differs when the server reads the page again, the edit is
+  refused, so it can't change text the assistant didn't see. All of a call's
+  operations are judged against the page at `rev`, not against each other's
+  results, so ids from one outline hold for the whole call.
+- **Checked against the whole repository.** The edited page is put in place of
+  the file in memory and DocsBot's checks run offline over the repository.
+  Findings are compared before and after by file, rule and message, because an
+  edit moves lines. New errors anywhere refuse the edit, so renaming a heading
+  that another page links to is caught; new warnings are listed with the
+  proposal. External links are not fetched.
+- **Refusals say what to do.** A refused call changes nothing and returns a code,
+  what happened and a fix, and the `guide` tool documents the operations and every
+  code. An assistant can recover without a person explaining the error.
+- **Apply is guarded too.** `apply` refuses when the page changed after the
+  proposal was made. Applied and rejected proposals are kept, so the record of
+  what was proposed and decided stays with the repository.
+
+- **Finding comes before fixing.** Every command that finds problems has a
+  tool: `check`, `links`, `audit`, `agent_ready`, `graph_stats`, `graph_explain`
+  and `doc_gaps` (the agent's `gaps`). They run on the repository as it is on
+  disk and read it again on each call. Results are text with file and line,
+  errors first and capped by `limit`, so an assistant can go from a finding to
+  `outline` and `propose_edit` without a person in between. Commands that make
+  files (`graph build`, `view`, `export`, `agent-ready generate`, `convert`,
+  `draft`) are not tools.
+- **The network is the person's choice.** External links and AFDocs reach other
+  hosts, and AFDocs runs `npx`. A call can ask for them only on a server started
+  with `--network`; otherwise it is refused with `network_off`, so an assistant
+  can't widen what the server does.
+
+What would change it: a review step that already exists for the repository (for
+example, opening a pull request per proposal) could replace `proposals apply`.
+
+## D20. Check the site the generator builds
+
+A Hugo site is more than its content folder: module mounts add pages from other
+folders, redirects keep old paths working, and shortcodes include shared text. A
+check that reads only the content folder reports links that work for readers as
+broken. On opentelemetry.io, most of a run's errors were of this kind.
+
+- **Read what the build reads.** Mounts, languages, static folders, redirects,
+  includes and Docsy's generated section lists are read from the files the
+  build uses. When a mounted folder doesn't exist because a build step creates
+  it, docsbot says so and doesn't check links into it, rather than report them
+  as broken.
+- **Follow the project's own rules.** A project's link-check configuration
+  (lychee `exclude` and `exclude_path`, `link_check_exclude_path`) and its
+  markdownlint comments record decisions its maintainers made. docsbot follows
+  them. Findings on pages the project doesn't link-check are reported as `info`
+  instead of dropped, so they stay visible without failing a run.
+- **Settings where the files don't decide.** How a relative link resolves
+  depends on the site's link render hook, which docsbot doesn't run, so it is a
+  setting (`links.relative`), not a guess. The same goes for project shortcodes
+  that include a file (`include_shortcodes`). A link inside a template
+  conditional of an included file may not render, so its findings are `info`.
+- **Reused text is not duplication.** Text that pages share through an include
+  is written once, so it doesn't count as overlap in `audit` and `graph`.
+
+What would change it: running the generator itself (for example, Hugo rendering
+to memory) and checking its output would replace most of this modelling, at the
+cost of needing the generator and its build steps installed.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 
@@ -41,11 +42,12 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 		opt.MaxPages = 2000
 	}
 
-	// 1. llms.txt: under the base path first, then at the origin.
+	// 1. llms.txt: under the base path first, then at the origin, with the
+	// section indexes it links to.
 	for _, cand := range llmsCandidates(bu) {
 		r := c.Get(ctx, cand)
 		if r.OK() && !looksHTML(r) {
-			s.LLMSTxt = model.LLMSTxt{Location: cand, Found: true, Size: len(r.Body), Links: parse.LLMSTxtLinks(r.Body)}
+			s.LLMSTxt = followLLMSTxt(ctx, c, cand, r.Body)
 			break
 		}
 	}
@@ -146,7 +148,15 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 		go func() {
 			defer wg.Done()
 			for j := range queue {
-				pg := fetchPage(ctx, c, j.url, j.source)
+				pg, skipped := fetchPage(ctx, c, j.url, j.source)
+				if pg == nil {
+					mu.Lock()
+					s.Skipped = append(s.Skipped, skipped)
+					done++
+					mu.Unlock()
+					pending.Done()
+					continue
+				}
 				mu.Lock()
 				s.Pages = append(s.Pages, pg)
 				done++
@@ -179,13 +189,73 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	sort.Strings(s.Skipped)
 	// pages whose redirect landed on an already-fetched page are aliases, not new nodes
 	s.Pages = mergeRedirects(s.Pages)
 	s.index()
 	return s, nil
 }
 
-func fetchPage(ctx context.Context, c *fetch.Client, u, source string) *model.Page {
+// LLMSTxt limits: how deep nested indexes are followed, and how many are read.
+const (
+	maxLLMSDepth   = 3
+	maxLLMSIndexes = 200
+)
+
+// followLLMSTxt reads an llms.txt file and the llms.txt indexes it links to on
+// the same host, breadth first. Links are the pages listed in all of them;
+// links from nested indexes are made absolute, since they resolve from their
+// own file and the caller resolves Links from Location.
+func followLLMSTxt(ctx context.Context, c *fetch.Client, loc string, body []byte) model.LLMSTxt {
+	lt := model.LLMSTxt{Location: loc, Found: true, Size: len(body)}
+	type file struct {
+		loc   string
+		body  []byte
+		depth int
+	}
+	queue := []file{{loc, body, 0}}
+	seenIdx := map[string]bool{loc: true}
+	seenLink := map[string]bool{}
+	for len(queue) > 0 {
+		f := queue[0]
+		queue = queue[1:]
+		base := mustParse(f.loc)
+		for _, h := range parse.LLMSTxtLinks(f.body) {
+			ref, err := url.Parse(h)
+			if err != nil {
+				continue
+			}
+			abs := base.ResolveReference(ref)
+			abs.Fragment = ""
+			if path.Base(abs.Path) == "llms.txt" && stripWWW(abs.Host) == stripWWW(base.Host) {
+				k := abs.String()
+				if seenIdx[k] || f.depth >= maxLLMSDepth || len(lt.Indexes) >= maxLLMSIndexes {
+					continue
+				}
+				seenIdx[k] = true
+				if r := c.Get(ctx, k); r.OK() && !looksHTML(r) {
+					lt.Indexes = append(lt.Indexes, k)
+					queue = append(queue, file{k, r.Body, f.depth + 1})
+				}
+				continue
+			}
+			link := h
+			if f.loc != loc {
+				link = abs.String()
+			}
+			if !seenLink[link] {
+				seenLink[link] = true
+				lt.Links = append(lt.Links, link)
+			}
+		}
+	}
+	return lt
+}
+
+// fetchPage fetches and parses one page. A response that is not a page (JSON,
+// XML, a PDF or an image served at a page-like URL) returns nil and the URL
+// with its content type.
+func fetchPage(ctx context.Context, c *fetch.Client, u, source string) (*model.Page, string) {
 	r := c.Get(ctx, u)
 	var pg *model.Page
 	ct := strings.ToLower(r.ContentType)
@@ -202,6 +272,8 @@ func fetchPage(ctx context.Context, c *fetch.Client, u, source string) *model.Pa
 				mergeHTMLTwin(pg, parse.HTML(hr.Body))
 			}
 		}
+	case !looksLikePage(r):
+		return nil, fmt.Sprintf("%s (%s)", u, firstNonEmptyStr(r.ContentType, "no content type"))
 	default:
 		pg = parse.HTML(r.Body)
 	}
@@ -214,7 +286,36 @@ func fetchPage(ctx context.Context, c *fetch.Client, u, source string) *model.Pa
 	if pg.Key != NormalizeURL(mustParse(u)) {
 		pg.Aliases = append(pg.Aliases, u)
 	}
-	return pg
+	return pg, ""
+}
+
+// looksLikePage is true for HTML: an HTML content type, or no content type
+// (or a text one) with HTML in the first kilobyte. JSON, XML, PDFs and images
+// are not pages.
+func looksLikePage(r *fetch.Response) bool {
+	ct := strings.ToLower(r.ContentType)
+	if strings.Contains(ct, "html") {
+		return true
+	}
+	if ct != "" && !strings.HasPrefix(ct, "text/") || strings.Contains(ct, "xml") {
+		return false
+	}
+	head := strings.ToLower(string(r.Body[:min(len(r.Body), 1024)]))
+	for _, tag := range []string{"<!doctype html", "<html", "<head", "<body"} {
+		if strings.Contains(head, tag) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstNonEmptyStr(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
 }
 
 // htmlTwin returns the rendered page a markdown twin (page.md, dir/index.md)
@@ -262,6 +363,7 @@ func mergeHTMLTwin(md, h *model.Page) {
 	if md.Title == "" {
 		md.Title = h.Title
 	}
+	md.HTMLTitle = h.HTMLTitle
 	if md.Description == "" {
 		md.Description = h.Description
 	}

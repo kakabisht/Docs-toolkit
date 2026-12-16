@@ -1,0 +1,23 @@
+mounts:
+  - source: content/en
+    target: content
+  - source: tmp/spec
+    target: content/docs/specs/otel
+  # created by a build step that hasn't run
+  - source: tmp/semconv/docs
+    target: content/docs/specs/semconv
+  - source: content/zh
+    target: content
+    sites: &zh-matrix
+      matrix: { languages: [zh] }
+  # fallback pages for zh
+  - source: content/en/_includes
+    target: content/_includes
+    sites: *zh-matrix
+  - source: content/en/docs
+    target: content/docs
+    sites: *zh-matrix
+  - source: static
+    target: static
+  - source: iconography/32x32
+    target: static/img/logos/32x32

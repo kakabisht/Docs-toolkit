@@ -32,18 +32,29 @@ type Options struct {
 	AnchorStyle string
 	// MDXLinkProps are JSX props that hold link targets, e.g. href and to.
 	MDXLinkProps []string
+	// IncludeShortcodes maps a shortcode name to the file it includes, for
+	// project shortcodes that wrap an include: {{% docs/intro %}} is read as
+	// {{% include "docs/intro.md" %}}.
+	IncludeShortcodes map[string]string
+	// ShortcodesInCode reads include shortcodes inside inline code and code
+	// blocks too, as Hugo runs them there (Hugo docs escape them as
+	// {{</* include */>}}). Elsewhere a shortcode in code is an example.
+	ShortcodesInCode bool
 }
 
 var (
-	shortcode    = regexp.MustCompile(`\{\{[<%].*?[%>]\}\}`)
-	explicitID   = regexp.MustCompile(`\s*\{#([^}\s]+)[^}]*\}\s*$`)
-	htmlIDAttr   = regexp.MustCompile(`(?i)\s(?:id|name)\s*=\s*["']([^"']+)["']`)
-	htmlTagRe    = regexp.MustCompile(`(?is)<(a|img)\b([^>]*)>`)
-	hrefAttrRe   = regexp.MustCompile(`(?i)\b(href|src)\s*=\s*["']([^"']*)["']`)
-	altAttrRe    = regexp.MustCompile(`(?i)\balt\s*=\s*["']([^"']*)["']`)
-	htmlH1Re     = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1>`)
-	anyTagRe     = regexp.MustCompile(`<[^>]*>`)
-	includeShort = regexp.MustCompile(`\{\{[<%]-?\s*(?:include|readfile)\s+(?:file=)?"([^"]+)"[^}]*[%>]\}\}`)
+	shortcode  = regexp.MustCompile(`\{\{[<%].*?[%>]\}\}`)
+	explicitID = regexp.MustCompile(`\s*\{#([^}\s]+)[^}]*\}\s*$`)
+	htmlIDAttr = regexp.MustCompile(`(?i)\s(?:id|name)\s*=\s*["']([^"']+)["']`)
+	htmlTagRe  = regexp.MustCompile(`(?is)<(a|img)\b([^>]*)>`)
+	hrefAttrRe = regexp.MustCompile(`(?i)\b(href|src)\s*=\s*["']([^"']*)["']`)
+	altAttrRe  = regexp.MustCompile(`(?i)\balt\s*=\s*["']([^"']*)["']`)
+	htmlH1Re   = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1>`)
+	anyTagRe   = regexp.MustCompile(`<[^>]*>`)
+	// the path may be quoted or bare: {{% include "a/b.md" %}}, {{% include b.md %}}
+	includeShort = regexp.MustCompile(`\{\{[<%]-?\s*(?:include|readfile)\s+(?:file=)?(?:"([^"]+)"|([^\s"'%>}]+))[^}]*[%>]\}\}`)
+	// Hugo's comment shortcode: what it wraps is never rendered
+	commentShort = regexp.MustCompile(`(?s)\{\{[<%]-?\s*comment\s*-?[%>]\}\}.*?\{\{[<%]-?\s*/comment\s*-?[%>]\}\}`)
 	mdxImport    = regexp.MustCompile(`(?m)^import\s+[\w{}\s,*]+\s+from\s+['"]([^'"]+\.mdx?)['"]`)
 	snippetRe    = regexp.MustCompile(`(?m)^\s*-{2}8<-{2}\s+["']([^"']+)["']`)
 )
@@ -83,7 +94,9 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 		props = []string{"href", "to"}
 	}
 	jsxProp := regexp.MustCompile(`\b(?:` + strings.Join(quoteAll(props), "|") + `)=\{?["']([^"']+)["']\}?`)
+	body = blankComments(body)
 	lines := newLineIndex(body, offset)
+	p.Suppress = lintSuppressions(body, offset)
 	doc := md.Parser().Parse(text.NewReader(body))
 	slugs := newSlugger(opt.AnchorStyle)
 	section := ""
@@ -111,6 +124,7 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 			if l.Image {
 				if a := altAttrRe.FindStringSubmatch(attrs); a != nil {
 					l.Text = a[1]
+					l.Decorative = strings.TrimSpace(a[1]) == ""
 				}
 			} else {
 				l.Text = "(html)"
@@ -216,12 +230,70 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 		}
 		return ast.WalkContinue, nil
 	})
+	// byte ranges of inline code and code blocks in body
+	var code [][2]int
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.CodeSpan:
+			f, ok1 := n.FirstChild().(*ast.Text)
+			l, ok2 := n.LastChild().(*ast.Text)
+			if ok1 && ok2 {
+				code = append(code, [2]int{f.Segment.Start, l.Segment.Stop})
+			}
+			return ast.WalkSkipChildren, nil
+		case *ast.FencedCodeBlock, *ast.CodeBlock:
+			// a code block holds its text in lines, not child nodes
+			if ls := n.Lines(); ls.Len() > 0 {
+				code = append(code, [2]int{ls.At(0).Start, ls.At(ls.Len() - 1).Stop})
+			}
+			return ast.WalkSkipChildren, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	inCode := func(pos int) bool {
+		if opt.ShortcodesInCode {
+			return false
+		}
+		for _, r := range code {
+			if pos >= r[0] && pos < r[1] {
+				return true
+			}
+		}
+		return false
+	}
 	for _, re := range []struct {
 		re   *regexp.Regexp
 		kind string
 	}{{includeShort, "shortcode"}, {mdxImport, "import"}, {snippetRe, "snippet"}} {
 		for _, m := range re.re.FindAllSubmatchIndex(body, -1) {
-			p.Includes = append(p.Includes, model.Include{Target: string(body[m[2]:m[3]]), Line: lines.of(m[2]), Kind: re.kind})
+			if re.kind == "shortcode" && inCode(m[0]) {
+				continue
+			}
+			start, end := m[2], m[3]
+			if start < 0 && len(m) >= 6 { // the bare form of an include shortcode
+				start, end = m[4], m[5]
+			}
+			if start < 0 {
+				continue
+			}
+			p.Includes = append(p.Includes, model.Include{Target: string(body[start:end]), Line: lines.of(start), Kind: re.kind})
+		}
+	}
+	names := make([]string, 0, len(opt.IncludeShortcodes))
+	for name := range opt.IncludeShortcodes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		re := regexp.MustCompile(`\{\{[<%]-?\s*` + regexp.QuoteMeta(strings.Trim(name, "/")) + `(?:\s[^}]*)?[%>]\}\}`)
+		for _, m := range re.FindAllIndex(body, -1) {
+			if inCode(m[0]) {
+				continue
+			}
+			p.Includes = append(p.Includes, model.Include{Target: opt.IncludeShortcodes[name], Line: lines.of(m[0]), Kind: "shortcode"})
 		}
 	}
 	// empty ATX headings ("## ") carry no source segment; place them by scanning

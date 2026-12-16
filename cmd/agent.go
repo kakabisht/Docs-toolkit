@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,6 +64,34 @@ func localRepo(cmd *cobra.Command, cfg config.Config, source string) (*crawl.Sit
 	return loadSite(cmd.Context(), cfg, newClient(cfg), source)
 }
 
+// writeGaps prints a gaps report as text: each group with its gaps, the file
+// and line that defines each item, and where stale docs still mention it.
+// limit caps the groups (0: all).
+func writeGaps(w io.Writer, rep *gaps.Report, since string, limit int) {
+	fmt.Fprintf(w, "%d surface items in the code, %d documented, %d gaps.\n\n", rep.Items, rep.Covered, len(rep.Gaps))
+	for i, g := range rep.Groups {
+		if limit > 0 && i == limit {
+			fmt.Fprintf(w, "… and %d more groups\n", len(rep.Groups)-limit)
+			break
+		}
+		fmt.Fprintf(w, "%s  %s  [%s %s, priority %d]\n", g.ID, g.Topic, g.Mode, g.Target, g.Score)
+		for _, gap := range g.Gaps {
+			line := fmt.Sprintf("      %-12s %s  %s:%d", gap.Type, gap.Item.Name, gap.Item.File, gap.Item.Line)
+			if gap.Change != nil {
+				line += "  (" + gap.Change.Status
+				if gap.Change.OldDefault != "" {
+					line += ", was " + gap.Change.OldDefault
+				}
+				line += " since " + since + ")"
+			}
+			fmt.Fprintln(w, line)
+			for _, m := range gap.Mentions {
+				fmt.Fprintf(w, "          still in %s:%d: %s\n", m.File, m.Line, trimTo(m.Text, 80))
+			}
+		}
+	}
+}
+
 func newAgentGapsCmd() *cobra.Command {
 	var since string
 	c := &cobra.Command{
@@ -98,24 +127,7 @@ func newAgentGapsCmd() *cobra.Command {
 					return err
 				}
 			} else {
-				fmt.Fprintf(w, "%d surface items in the code, %d documented, %d gaps.\n\n", rep.Items, rep.Covered, len(rep.Gaps))
-				for _, g := range rep.Groups {
-					fmt.Fprintf(w, "%s  %s  [%s %s, priority %d]\n", g.ID, g.Topic, g.Mode, g.Target, g.Score)
-					for _, gap := range g.Gaps {
-						line := fmt.Sprintf("      %-12s %s  %s:%d", gap.Type, gap.Item.Name, gap.Item.File, gap.Item.Line)
-						if gap.Change != nil {
-							line += "  (" + gap.Change.Status
-							if gap.Change.OldDefault != "" {
-								line += ", was " + gap.Change.OldDefault
-							}
-							line += " since " + since + ")"
-						}
-						fmt.Fprintln(w, line)
-						for _, m := range gap.Mentions {
-							fmt.Fprintf(w, "          still in %s:%d: %s\n", m.File, m.Line, trimTo(m.Text, 80))
-						}
-					}
-				}
+				writeGaps(w, rep, since, 0)
 				if len(rep.Groups) > 0 {
 					fmt.Fprintln(w, "\nNext: docsbot agent run (drafts the top groups) or docsbot agent run --group G1,G2.")
 				}

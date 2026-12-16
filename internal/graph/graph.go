@@ -86,20 +86,26 @@ func Build(s *crawl.Site) *Graph {
 		g.BaseURL = s.Base.String()
 	}
 	inLLMS := map[string]bool{}
+	listed := map[string]bool{}
+	g.LLMSTxt.Pages, g.LLMSTxt.External = 0, 0
 	for _, h := range s.LLMSTxt.Links {
+		from := &model.Page{Key: "/", URL: s.LLMSTxt.Location, FinalURL: s.LLMSTxt.Location}
 		if s.Mode == crawl.Local || len(s.Pages) == 0 {
 			// resolve llms.txt links as if written on the site root
-			t := s.Resolve(&model.Page{Key: "/", Path: "llms.txt"}, h)
-			if t.Page != nil {
-				inLLMS[t.Page.Key] = true
-			}
-			continue
+			from = &model.Page{Key: "/", Path: "llms.txt"}
 		}
-		t := s.Resolve(&model.Page{Key: "/", URL: s.LLMSTxt.Location, FinalURL: s.LLMSTxt.Location}, h)
-		if t.Page != nil {
+		t := s.Resolve(from, h)
+		switch {
+		case t.Page != nil:
 			inLLMS[t.Page.Key] = true
+			listed[t.Page.Key] = true
+		case t.Kind == crawl.KindInternal:
+			listed[t.Key] = true
+		case t.Kind == crawl.KindExternal:
+			g.LLMSTxt.External++
 		}
 	}
+	g.LLMSTxt.Pages = len(listed)
 	inSitemap := map[string]bool{}
 	for _, u := range s.Sitemap {
 		t := s.Resolve(&model.Page{Key: "/", URL: s.Base.String(), FinalURL: s.Base.String()}, u)

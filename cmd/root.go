@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -76,7 +77,8 @@ func newRoot() *cobra.Command {
   convert      AsciiDoc to Markdown, with a report of everything not exact
   draft        cited best-practice drafts and their claim-by-claim review
   agent        find doc gaps in the code, draft with MCP context, validate, evaluate, approve
-  mcp          serve docs and knowledge-base passages over MCP
+  mcp          serve docs over MCP: search, checks, audit, page outlines and edit proposals
+  proposals    review edits proposed over MCP: list, show, apply or reject them
 
 SOURCE is a directory (./docs) or a URL (https://docs.example.com).
 Exit codes: 0 success, 1 findings over the threshold, 2 bad input or failure.`,
@@ -103,7 +105,7 @@ Exit codes: 0 success, 1 findings over the threshold, 2 bad input or failure.`,
 	pf.DurationVar(&gf.timeout, "timeout", 0, "per-request timeout (default 20s)")
 	pf.DurationVar(&gf.delay, "delay", 0, "minimum delay between requests to one host (default 100ms, or the config value)")
 
-	root.AddCommand(newCheckCmd(), newLinksCmd(), newRulesCmd(), newGraphCmd(), newAuditCmd(), newAgentReadyCmd(), newConvertCmd(), newDraftCmd(), newAgentCmd(), newMCPCmd(), newServeCmd())
+	root.AddCommand(newCheckCmd(), newLinksCmd(), newRulesCmd(), newGraphCmd(), newAuditCmd(), newAgentReadyCmd(), newConvertCmd(), newDraftCmd(), newAgentCmd(), newMCPCmd(), newProposalsCmd(), newServeCmd())
 	return root
 }
 
@@ -166,6 +168,16 @@ func loadConfig(sources ...string) (config.Config, error) {
 		cfg.Delay = gf.delay
 	}
 	cfg.NoCache = gf.noCache
+	switch cfg.Links.Relative {
+	case "", "file", "url":
+	default:
+		return cfg, fmt.Errorf("config: links.relative: %q is not file or url", cfg.Links.Relative)
+	}
+	for i, r := range cfg.Links.Rewrite {
+		if _, err := regexp.Compile(r.Match); err != nil {
+			return cfg, fmt.Errorf("config: links.rewrite[%d].match: %w", i, err)
+		}
+	}
 	return cfg, nil
 }
 
@@ -182,6 +194,7 @@ func newClient(cfg config.Config) *fetch.Client {
 		CacheDir:     cacheDir,
 		CacheTTL:     cfg.CacheTTL,
 		MaxRedirects: cfg.Links.MaxRedirects,
+		PerHost:      cfg.Links.ExternalPerHost,
 	})
 }
 
@@ -202,11 +215,7 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 			Progress: throttle(func(done, queued int) { progress("  fetched %d pages (%d queued)", done, queued) }),
 		})
 	} else {
-		s, err = crawl.LoadLocal(source, crawl.LocalOptions{
-			ContentDir: cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, BaseURL: cfg.BaseURL,
-			Include: cfg.Include, Exclude: cfg.Exclude, MaxPages: cfg.MaxPages,
-			AnchorStyle: cfg.AnchorStyle, NavFile: cfg.NavFile, MDXLinkProps: cfg.MDXLinkProps,
-		})
+		s, err = crawl.LoadLocal(source, localOptions(cfg))
 	}
 	if err != nil {
 		return nil, err
@@ -225,7 +234,31 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 		}
 	}
 	progress("read %d pages%s in %s", len(s.Pages), where, time.Since(start).Round(time.Millisecond))
+	if n := len(s.Skipped); n > 0 {
+		progress("left out %d URLs that are not pages: %s", n, strings.Join(s.Skipped[:min(n, 3)], ", ")+map[bool]string{true: ", …", false: ""}[n > 3])
+	}
+	for _, n := range s.Notes {
+		progress("%s", n)
+	}
 	return s, nil
+}
+
+// localOptions are the settings for reading a local repository.
+func localOptions(cfg config.Config) crawl.LocalOptions {
+	var rw []crawl.Rewrite
+	for _, r := range cfg.Links.Rewrite {
+		if re, err := regexp.Compile(r.Match); err == nil { // loadConfig reports bad patterns
+			rw = append(rw, crawl.Rewrite{Match: re, Replace: r.Replace, Pages: r.Pages})
+		}
+	}
+	return crawl.LocalOptions{
+		ContentDir: cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, BaseURL: cfg.BaseURL,
+		Include: cfg.Include, Exclude: cfg.Exclude, MaxPages: cfg.MaxPages,
+		AnchorStyle: cfg.AnchorStyle, NavFile: cfg.NavFile, MDXLinkProps: cfg.MDXLinkProps,
+		Rewrites: rw, IncludeDirs: cfg.IncludeDirs, IncludeShortcodes: cfg.IncludeShortcodes, SkipPages: cfg.Links.SkipPages,
+		RelativeURL:     cfg.Links.Relative == "url",
+		NoProjectPolicy: !cfg.UseProjectPolicy(),
+	}
 }
 
 func progress(format string, a ...any) {

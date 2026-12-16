@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"github.com/kakabisht/Docs-toolkit/internal/config"
 	"github.com/kakabisht/Docs-toolkit/internal/devserver"
@@ -18,8 +19,11 @@ import (
 
 	"github.com/kakabisht/Docs-toolkit/internal/agentready"
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
+	"github.com/kakabisht/Docs-toolkit/internal/fetch"
 	"github.com/kakabisht/Docs-toolkit/internal/graph"
 	"github.com/kakabisht/Docs-toolkit/internal/links"
+	"github.com/kakabisht/Docs-toolkit/internal/model"
+	"github.com/kakabisht/Docs-toolkit/internal/parse"
 	"github.com/kakabisht/Docs-toolkit/internal/readiness"
 )
 
@@ -87,87 +91,9 @@ left out of the score and listed. Exit code 1 when the score is below
 			if site != "" && cfg.BaseURL == "" {
 				cfg.BaseURL = site
 			}
-			source := firstArg(args)
-			if source == "" {
-				source = "."
-			}
-			client := newClient(cfg)
-			s, err := loadSite(cmd.Context(), cfg, client, source)
+			rep, err := agentReadyReport(cmd.Context(), cfg, firstNonEmpty(firstArg(args), "."), site, sampleN, afArgs)
 			if err != nil {
 				return err
-			}
-			g := graph.Build(s)
-			ign, err := compileAll(cfg.Links.IgnoreHrefs, "links.ignore_hrefs")
-			if err != nil {
-				return err
-			}
-			lr := links.Check(cmd.Context(), g, client, links.Options{External: false, Ignore: ign})
-			checks := readiness.GraphChecks(g, lr, readiness.Options{MaxPageChars: cfg.Audit.MaxPageChars, MaxDepth: cfg.Audit.MaxDepth})
-
-			target := site
-			if target == "" {
-				if s.Mode == crawl.Live {
-					target = s.Source
-				} else {
-					target = cfg.BaseURL
-				}
-			}
-			sample := readiness.SamplePages(s, sampleN, cfg.MaxPages)
-			var af *readiness.AfdocsResult
-			note := ""
-			mode := strings.ToLower(cfg.Audit.Afdocs)
-			preview := false
-			if target == "" && s.Mode == crawl.Local && mode != "off" && readiness.AfdocsAvailable(cfg.Audit.AfdocsCmd) {
-				// no live site: serve the repository locally and run afdocs on that
-				url, stop, err := startPreview(source, cfg)
-				if err != nil {
-					return err
-				}
-				defer stop()
-				target, preview = url, true
-				for i, u := range sample.URLs {
-					if strings.HasPrefix(u, "/") {
-						sample.URLs[i] = url + strings.TrimSuffix(u, "/") + "/"
-					}
-				}
-			}
-			switch {
-			case mode == "off":
-				note = "afdocs skipped (--afdocs off)"
-			case target == "":
-				note = "afdocs skipped: npx not found (install Node 22+ to check a local preview, or pass --site)"
-				if mode == "on" {
-					return fmt.Errorf("--afdocs on: npx not found (install Node 22+)")
-				}
-			case mode == "auto" && !readiness.AfdocsAvailable(cfg.Audit.AfdocsCmd):
-				note = "afdocs skipped: npx not found (install Node 22+, or --afdocs off)"
-			default:
-				extra := afdocsSampleArgs(sample)
-				progress("running afdocs against %s on %d pages (this can take a minute)", target, sample.Size)
-				af, err = readiness.RunAfdocs(cmd.Context(), cfg.Audit.AfdocsCmd, target, append(extra, afArgs...), 10*time.Minute)
-				if err != nil {
-					if mode == "on" {
-						return err
-					}
-					note = "afdocs failed, score uses docsbot checks only: " + firstLine(err.Error())
-					af = nil
-				}
-				if af != nil && preview {
-					left := af.Preview()
-					note = fmt.Sprintf("afdocs ran on a local preview of the repository; %d checks that depend on the host were left out of the score (%s). Run with --site for those.", len(left), strings.Join(left, ", "))
-				}
-			}
-			rep := readiness.Combine(s.Source, checks, af, note, cfg.Audit.AfdocsWeight)
-			label(rep, s, sample, af)
-			if preview {
-				rep.Preview = true
-				if gen := generatorLLMS(source); gen != "" && af != nil {
-					for _, r := range af.Results {
-						if r.ID == "llms-txt-exists" && r.Status == "fail" {
-							rep.Warnings = append(rep.Warnings, "The repository has no llms.txt, but "+gen+" may write one at build time: build the site and check the output folder, or use --site.")
-						}
-					}
-				}
 			}
 
 			w, done, err := out()
@@ -196,6 +122,98 @@ left out of the score and listed. Exit code 1 when the score is below
 	return c
 }
 
+// agentReadyReport is agent-ready check without its output: the CLI prints
+// the report and the MCP server returns it. afdocs runs as cfg.Audit.Afdocs
+// says (auto, on or off), against site, base_url or a local preview.
+func agentReadyReport(ctx context.Context, cfg config.Config, source, site string, sampleN int, afArgs []string) (*readiness.Report, error) {
+	client := newClient(cfg)
+	s, err := loadSite(ctx, cfg, client, source)
+	if err != nil {
+		return nil, err
+	}
+	liveLLMS := ""
+	if site != "" && s.Mode == crawl.Local && !s.LLMSTxt.Found {
+		liveLLMS = liveLLMSTxt(ctx, client, s, site)
+	}
+	g := graph.Build(s)
+	ign, err := compileAll(cfg.Links.IgnoreHrefs, "links.ignore_hrefs")
+	if err != nil {
+		return nil, err
+	}
+	lr := links.Check(ctx, g, client, links.Options{External: false, Ignore: ign})
+	checks := readiness.GraphChecks(g, lr, readiness.Options{MaxPageChars: cfg.Audit.MaxPageChars, MaxDepth: cfg.Audit.MaxDepth})
+
+	target := site
+	if target == "" {
+		if s.Mode == crawl.Live {
+			target = s.Source
+		} else {
+			target = cfg.BaseURL
+		}
+	}
+	sample := readiness.SamplePages(s, sampleN, cfg.MaxPages)
+	var af *readiness.AfdocsResult
+	note := ""
+	mode := strings.ToLower(cfg.Audit.Afdocs)
+	preview := false
+	if target == "" && s.Mode == crawl.Local && mode != "off" && readiness.AfdocsAvailable(cfg.Audit.AfdocsCmd) {
+		// no live site: serve the repository locally and run afdocs on that
+		url, stop, err := startPreview(source, cfg)
+		if err != nil {
+			return nil, err
+		}
+		defer stop()
+		target, preview = url, true
+		for i, u := range sample.URLs {
+			if strings.HasPrefix(u, "/") {
+				sample.URLs[i] = url + strings.TrimSuffix(u, "/") + "/"
+			}
+		}
+	}
+	switch {
+	case mode == "off":
+		note = "afdocs skipped (--afdocs off)"
+	case target == "":
+		note = "afdocs skipped: npx not found (install Node 22+ to check a local preview, or pass --site)"
+		if mode == "on" {
+			return nil, fmt.Errorf("--afdocs on: npx not found (install Node 22+)")
+		}
+	case mode == "auto" && !readiness.AfdocsAvailable(cfg.Audit.AfdocsCmd):
+		note = "afdocs skipped: npx not found (install Node 22+, or --afdocs off)"
+	default:
+		extra := afdocsSampleArgs(sample)
+		progress("running afdocs against %s on %d pages (this can take a minute)", target, sample.Size)
+		af, err = readiness.RunAfdocs(ctx, cfg.Audit.AfdocsCmd, target, append(extra, afArgs...), 10*time.Minute)
+		if err != nil {
+			if mode == "on" {
+				return nil, err
+			}
+			note = "afdocs failed, score uses docsbot checks only: " + firstLine(err.Error())
+			af = nil
+		}
+		if af != nil && preview {
+			left := af.Preview()
+			note = fmt.Sprintf("afdocs ran on a local preview of the repository; %d checks that depend on the host were left out of the score (%s). Run with --site for those.", len(left), strings.Join(left, ", "))
+		}
+	}
+	rep := readiness.Combine(s.Source, checks, af, note, cfg.Audit.AfdocsWeight)
+	label(rep, s, sample, af, mode == "off")
+	if liveLLMS != "" {
+		rep.Warnings = append(rep.Warnings, "The repository has no llms.txt, so the llms.txt checks use the one the live site serves at "+liveLLMS+": the site generates it at build time.")
+	}
+	if preview {
+		rep.Preview = true
+		if gen := generatorLLMS(source); gen != "" && af != nil {
+			for _, r := range af.Results {
+				if r.ID == "llms-txt-exists" && r.Status == "fail" {
+					rep.Warnings = append(rep.Warnings, "The repository has no llms.txt, but "+gen+" may write one at build time: build the site and check the output folder, or use --site.")
+				}
+			}
+		}
+	}
+	return rep, nil
+}
+
 // afdocsSampleArgs passes docsbot's sample to afdocs, so afdocs checks the
 // same pages on every run instead of a random selection.
 func afdocsSampleArgs(sm readiness.Sample) []string {
@@ -212,8 +230,9 @@ func afdocsSampleArgs(sm readiness.Sample) []string {
 	return []string{"--urls", strings.Join(abs, ","), "--max-links", fmt.Sprint(len(abs))}
 }
 
-// label sets audit or indicative, and collects sampling warnings.
-func label(r *readiness.Report, s *crawl.Site, sm readiness.Sample, af *readiness.AfdocsResult) {
+// label sets audit or indicative, and collects sampling warnings. afOff is
+// true when afdocs was turned off, which needs no warning.
+func label(r *readiness.Report, s *crawl.Site, sm readiness.Sample, af *readiness.AfdocsResult, afOff bool) {
 	r.Sample = &sm
 	r.Warnings = append(r.Warnings, sm.Warnings...)
 	r.Mode = readiness.Audit
@@ -224,7 +243,7 @@ func label(r *readiness.Report, s *crawl.Site, sm readiness.Sample, af *readines
 		r.Mode = readiness.Indicative
 		r.Warnings = append(r.Warnings, fmt.Sprintf("afdocs tested %d of the %d sampled pages.", af.TestedPages, sm.Size))
 	}
-	if s.Mode == crawl.Local && af == nil {
+	if s.Mode == crawl.Local && af == nil && !afOff {
 		r.Warnings = append(r.Warnings, "Local checks only: afdocs did not run (it needs Node 22+). With it, the repository is checked through a local preview.")
 	}
 	sort.Strings(r.Warnings)
@@ -432,4 +451,17 @@ func generatorLLMS(source string) string {
 		}
 	}
 	return readiness.GeneratorMakesLLMS(files)
+}
+
+// liveLLMSTxt reads the llms.txt the live site serves into s, for a
+// repository that has none because the site generates it at build time. It
+// returns the URL, or "" when the site serves no llms.txt either.
+func liveLLMSTxt(ctx context.Context, client *fetch.Client, s *crawl.Site, site string) string {
+	u := strings.TrimSuffix(site, "/") + "/llms.txt"
+	r := client.Get(ctx, u)
+	if r == nil || r.Status != 200 || len(r.Body) == 0 || strings.Contains(strings.ToLower(r.ContentType), "html") {
+		return ""
+	}
+	s.LLMSTxt = model.LLMSTxt{Location: u, Found: true, Size: len(r.Body), Links: parse.LLMSTxtLinks(r.Body)}
+	return u
 }
