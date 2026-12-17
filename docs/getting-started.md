@@ -91,7 +91,7 @@ docs/old-install.md
 ```
 
 Each finding has the file, line and column, a severity, a message, the rule ID in square
-brackets and a hint. Run `docsbot rules` to see all 31 rules.
+brackets and a hint. Run `docsbot rules` to see all 37 rules.
 
 If docsbot picks the wrong folder, point it at the right one:
 

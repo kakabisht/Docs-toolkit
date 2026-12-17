@@ -1,9 +1,9 @@
 ---
-title: Check links, structure and front matter
-description: Find broken links and anchors, missing images, orphan pages, heading problems, invalid front matter and unreviewed drafts, with file and line for each.
+title: Check links, structure, front matter and examples
+description: Find broken links and anchors, missing images, orphan pages, heading problems, invalid front matter, outdated or invalid code examples and unreviewed drafts, with file and line for each.
 ---
 
-# Check links, structure and front matter
+# Check links, structure, front matter and examples
 
 `docsbot check` validates a docs set and reports each problem as a finding with its file,
 line, severity and a hint. It never edits files.
@@ -20,6 +20,9 @@ Use it before a release, on every pull request, or after a migration, to catch:
 - front matter that does not parse or does not match your JSON Schema
 - tags outside your controlled vocabulary
 - leftover `TODO`, `FIXME` and placeholder markers
+- code examples and text that still use a component's old name after a rename
+- configuration examples that the real tool rejects
+- links the project's link cache records as passing that fail today
 - drafts marked ready while their claims are still unverified
 
 ## Check a repository
@@ -69,12 +72,20 @@ configuration excludes are not checked, and link findings on pages it skips (lyc
 `exclude_path`, `link_check_exclude_path` front matter) are `info`. See
 [`links.project_policy`](../reference/configuration.md#links).
 
+It reads the project's link cache too (`link-cache.jsonc`, `link-cache.json` or
+`.lycheecache`). A link that fails live but that the cache records as passing is reported as
+`link-cache-stale`: the project's own check won't catch it until the entry expires.
+
+If the project doesn't update old blog posts, say so with
+[`links.skip_older_than`](../reference/configuration.md#links): link findings on pages older
+than the age you set, by their front matter `date`, are `info`.
+
 ## Narrow the run
 
 | To | Use |
 | --- | --- |
 | Skip external URLs | `--offline` |
-| Run only some rule groups | `--only links,images` (groups: `links`, `images`, `structure`, `metadata`, `drafts`) |
+| Run only some rule groups | `--only links,images` (groups: `links`, `images`, `structure`, `metadata`, `examples`, `drafts`) |
 | Check links and images only | `docsbot links docs` (the same as `--only links,images`) |
 | Report only files a branch changed | `--changed-only --base origin/main` |
 | Skip pages | `--exclude "drafts/**"` or `exclude` in the config |
@@ -104,6 +115,45 @@ check:
 `--fail-level` (or `check.fail_level`) is the lowest severity that makes docsbot exit `1`.
 Set it to `off` to report without ever failing. The [rules reference](../reference/rules.md)
 lists every rule.
+
+## Check code examples after a rename
+
+When a project renames components, as the OpenTelemetry Collector did with `otlp` to
+`otlp_grpc`, its docs keep the old names in examples and in text. Build a rename map from the
+components' `metadata.yaml` files and check with it:
+
+```bash
+docsbot renames build ../opentelemetry-collector ../opentelemetry-collector-contrib -o renames.yaml
+docsbot check --only examples --renames renames.yaml
+```
+
+A YAML key is reported as `deprecated-name` only where its position makes it a component:
+under `receivers`, `exporters` and the other sections, or in a pipeline. `protocols: otlp:`
+under a receiver is a setting, not the `otlp` exporter, and isn't reported. In text, inline
+code is reported where the words around it say its kind ("the `otlp` exporter"), and so are
+Mermaid diagram labels.
+
+To find out whether an example works, with its old names or its new ones, add a code
+validator that runs the real tool:
+
+```yaml
+check:
+  renames: renames.yaml
+  code_validators:
+    - name: otelcol-contrib 0.167.0
+      prepare: collector
+      command: otelcol-contrib validate --config=file:{file}
+```
+
+```bash
+docsbot check --only examples --validate-examples
+```
+
+An example the tool rejects is reported as `code-example-invalid`, with the tool's error. Each
+`deprecated-name` finding then says whether the old names pass and whether the new ones do, so
+you know which examples are safe to rename. Validators run local commands, so they run only
+with `--validate-examples`, never from a config file alone. See
+[`check.code_validators`](../reference/configuration.md#check).
 
 ## Validate front matter
 
@@ -138,9 +188,34 @@ the list are reported.
 | `github` | annotations on pull request lines in GitHub Actions |
 | `sarif` | GitHub code scanning and other SARIF viewers |
 | `junit` | CI systems that show test reports |
+| `issue` | GitHub issues, with the fields of the repository's docs issue form |
 
 ```bash
 docsbot check -f sarif -o docsbot.sarif
+docsbot check --only links -f issue -o issues.md
+```
+
+Every format says what was checked: the docsbot version, the commit, the command, the pages
+read, and how many external URLs were fetched live, came from docsbot's cache or were skipped,
+and why. Each finding carries an excerpt of the line it is on. Someone who reads the report
+later can reproduce it.
+
+## Keep findings out of scope
+
+Some findings are real but are not the change you are making: the work is tracked in another
+issue, or a maintainer has to decide. List them in
+[`check.scope`](../reference/configuration.md#check) and they are reported as `info`, under
+headings of their own, so they don't fail the run or end up in the issues `-f issue` writes:
+
+```yaml
+check:
+  scope:
+    tracked:
+      - pages: [docs/zero-code/obi/**]
+        issue: https://github.com/example/docs/issues/123
+    decide:
+      - pages: [community/end-users/**]
+        reason: the page describes a real organisation
 ```
 
 ## Common problems

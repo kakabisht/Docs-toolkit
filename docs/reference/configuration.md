@@ -65,6 +65,7 @@ Settings for link checking, used by `check`, `links` and wherever links are reso
 | `links.rewrite` | list | | changes links before they are resolved, as a site's link render hook does. See below |
 | `links.relative` | string | `file` | how a relative link that names no file (`../`, `../install/`) resolves: `file` from the source file's folder first, then from the published page; `url` from the published page first, as a browser does. See below |
 | `links.skip_pages` | list | | globs of pages, relative to the content root, whose links the project doesn't maintain. Their link findings are reported as `info` |
+| `links.skip_older_than` | list | | pages whose link findings are reported as `info` once their front matter `date` is older than an age: entries of `pages` (a glob, as in `skip_pages`) and `days`. See below |
 | `links.project_policy` | bool | `true` | follow the project's own link-check configuration. See below |
 
 **`links.rewrite`.** Each entry has a `match` regex, a `replace` string (`${1}` for a group)
@@ -82,6 +83,19 @@ links:
 
 A link to a `README.md` needs no rewrite: when there is no such page, it resolves to the
 folder's `_index.md` or `index.md`.
+
+**`links.skip_older_than`.** For a policy of not updating old blog posts, such as "posts
+over a year old are not updated":
+
+```yaml
+links:
+  skip_older_than:
+    - pages: 'blog/**'
+      days: 365
+```
+
+The age is counted from the time of the run, from front matter `date` (or `publishDate`). A
+page with no date is checked as usual.
 
 **`links.relative`.** Hugo publishes `page.md` at `page/`, so a browser resolves `../` on it
 to the page's own section, while the file's folder's parent is one level higher. Which one
@@ -137,6 +151,9 @@ findings are `info`. Text from includes doesn't count as duplication in `audit` 
 | `check.schema` | string | | JSON Schema (in JSON or YAML) that front matter must match |
 | `check.todo_patterns` | list of regex | `TODO`, `FIXME`, `TBD`, `XXX`, `lorem ipsum`, `[PLACEHOLDER]`, `[INSERT …]` | patterns for `content-todo`. Replaces the defaults. Code blocks are not searched |
 | `check.entry_pages` | list | | page routes allowed to have no inbound links, for example `[/]` |
+| `check.renames` | string | | rename map file (old and new component names by kind) for the `deprecated-name` rule, relative to the config file. Build it with `docsbot renames build`. Flag: `--renames` |
+| `check.code_validators` | list | | commands that validate code examples, for the `code-example-invalid` rule. They run only with `--validate-examples`. See below |
+| `check.scope` | map | | findings that are out of scope: `tracked` (the work is tracked in another issue) and `decide` (a maintainer has to decide). They are reported as `info`, in lists of their own. See below |
 
 ```yaml
 check:
@@ -147,7 +164,108 @@ check:
   schema: frontmatter.schema.json
   todo_patterns: ['\bTODO\b', '\bTBD\b']
   entry_pages: [/, /changelog]
+  renames: renames.yaml
 ```
+
+**`check.renames`.** The file lists old names by kind, as `docsbot renames build` writes it:
+
+```yaml
+renames:
+  exporter:
+    otlp: otlp_grpc
+    otlphttp: otlp_http
+  processor:
+    k8sattributes: k8s_attributes
+```
+
+**`check.code_validators`.** Each validator takes the examples in some languages and runs a
+local command on each one. An example the command rejects (it exits non-zero) is reported
+with the command's error. No shell runs the command, and it runs in the repository root. A
+command given as a path, such as `./bin/validate`, is relative to the config file; a bare
+name is looked up on `PATH`.
+
+Validators run only where a finding can come of them: not when `code-example-invalid` is off
+(or left out by `--only`) and there is no rename map, and with `--changed-only` only on the
+changed files. An example in an included file is validated once and reported in that file.
+
+| Key | Description |
+| --- | --- |
+| `name` | label in findings (default: the command's name) |
+| `langs` | code block languages, for example `[yaml, yml]` (default with `prepare: collector`: `yaml`, `yml`) |
+| `match` | regex: only examples that contain it |
+| `skip` | regex: examples that contain it are not validated, for fragments and placeholders |
+| `command` | the command. `{file}` is the example's file; without it, the example is passed on standard input |
+| `timeout` | per example, for example `30s` (default) |
+| `prepare` | `collector` to validate a minimal OpenTelemetry Collector config built from each example, as a person checking it by hand would. See below |
+
+```yaml
+check:
+  renames: renames.yaml
+  code_validators:
+    - name: otelcol-contrib 0.167.0
+      prepare: collector
+      command: otelcol-contrib validate --config=file:{file}
+```
+
+With `prepare: collector`, docsbot:
+
+- takes the config from the example, from its `config:` key (Helm chart values), or from
+  `spec.config` (an `OpenTelemetryCollector` resource);
+- puts a bare snippet of one component's settings under its section, when the component's
+  kind is known from the rename map or from the other examples on its page;
+- leaves out components and pipelines that Helm chart values set to `null`, as the chart
+  removes them;
+- uses the commented-out lines when the example holds no config of its own;
+- drops the components a pipeline names that the example leaves out, and adds the `nop`
+  receiver or exporter where a pipeline would have none, so every component the example
+  defines is checked.
+
+An example that is not a Collector config, or that doesn't parse (placeholders such as
+`...`), is left out and counted in the run summary. So is YAML in another format that uses
+some of the same keys: a builder manifest, `otelcol components` output, an SDK configuration
+file (`file_format:`) or a `serverless.yml`. A top-level key that misspells one of the
+Collector's own, such as `services:`, is kept for the validator to report. Collector sections written beside a Helm
+chart's `config:` key, instead of under it, are reported without running the command.
+
+A failing example that reads environment variables (`${env:NAME}` or `${NAME}`, without a
+default) that weren't set when docsbot ran says so: the validator saw them empty, which may
+be why it failed. Set them where docsbot runs.
+
+Some failures depend on where the validator runs, not on the example. Some components
+validate only on their own platform, such as the OBI receiver on Linux and the Windows
+performance counters receiver on Windows. Others need a feature gate, which you can add to the
+command (`--feature-gates=...`). Run the validator where the docs' readers run the
+Collector, for example in a Linux CI job.
+
+With a rename map, each YAML example that uses old names is validated twice, with the old
+names and with the new ones, and its `deprecated-name` findings say which pass. With
+`prepare: collector`, the new names go into the minimal config. Without it, docsbot replaces
+each old name where the example writes it, at the positions that make it a component.
+
+**`check.scope`.** Some findings are real but are not the change you are making: the work is
+tracked in another issue, or a maintainer has to decide what to do. List them here and they
+are reported as `info`, with the reason at the end of the message. The text format lists
+them under their own headings, after the findings in scope, and `-f issue` leaves them out.
+
+| Key | Description |
+| --- | --- |
+| `tracked` | entries of `pages` (globs relative to the content root, as in `links.skip_pages`), `rules` (rule IDs or groups; default: every rule) and `issue`, the issue the work is tracked in. Required |
+| `decide` | entries of `pages`, `rules` and `reason`, what a maintainer has to decide. Required |
+
+```yaml
+check:
+  scope:
+    tracked:
+      - pages: [docs/zero-code/obi/**]
+        rules: [deprecated-name]
+        issue: https://github.com/example/docs/issues/123
+    decide:
+      - pages: [community/end-users/**]
+        reason: the page describes a real organisation
+```
+
+Findings on pages the project's own link checker skips (see `links.project_policy`) are out
+of scope by the same rule.
 
 ## audit
 

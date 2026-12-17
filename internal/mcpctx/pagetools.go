@@ -273,7 +273,7 @@ Pages are Markdown files in a docs repository.
 Find what to fix (when the server offers these tools):
 - check lists DocsBot's findings: broken links and anchors, missing images,
   heading and front matter problems, leftover TODOs. Filter with file, rule
-  (a rule id or links, images, structure, metadata, drafts) and severity;
+  (a rule id or links, images, structure, metadata, examples, drafts) and severity;
   base (a git ref such as origin/main) keeps only files changed against it.
   links is check for links and images only. external also fetches external
   URLs, on a server started with --network.

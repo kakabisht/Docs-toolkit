@@ -32,7 +32,7 @@ again when it's called, so results include applied proposals.
 
 | Tool | Command | Arguments | Returns |
 | --- | --- | --- | --- |
-| `check` | `check` | `file`, `rule`, `severity`, `base`, `external`, `limit` | counts by severity and rule, then findings with file, line, rule and hint, errors first |
+| `check` | `check` | `file`, `rule`, `severity`, `base`, `external`, `limit` | counts by severity and rule, a run summary (version, commit, the matching `docsbot check` command, pages read), then findings with file, line, rule and hint, errors first |
 | `links` | `links` | the same | the same, for the `links` and `images` rule groups only |
 | `audit` | `audit` | `part`, `dimension`, `limit` | the structure and findability scores, each dimension's summary, and the items to fix first, or one dimension's items |
 | `agent_ready` | `agent-ready check` | `afdocs`, `sample` | the agent-readiness score, each check's result, and the fixes in priority order with example pages |
@@ -41,7 +41,10 @@ again when it's called, so results include applied proposals.
 | `doc_gaps` | `agent gaps` | `since`, `limit` | flags, environment variables, endpoints and config keys the code defines and no page mentions, each with the file and line that defines it |
 
 - `file` takes a page path or a folder such as `docs/guide/`.
-- `rule` takes a rule id or a group (`links`, `images`, `structure`, `metadata`, `drafts`).
+- `rule` takes a rule id or a group (`links`, `images`, `structure`, `metadata`, `examples`, `drafts`).
+  The `examples` group uses the rename map in `check.renames`. Code validators never run
+  from a tool: they run local commands, so they run only with `docsbot check
+  --validate-examples`.
 - `severity` is the lowest severity to list.
 - `base` takes a git ref such as `origin/main` and keeps findings in the files changed
   against it, like `check --changed-only`.

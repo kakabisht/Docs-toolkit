@@ -18,7 +18,7 @@ anywhere you have not configured.
 
 | Guide | Use it to |
 | --- | --- |
-| [Check links, structure and front matter](solutions/check.md) | catch broken links, missing images, orphan pages and invalid front matter before they ship |
+| [Check links, structure, front matter and examples](solutions/check.md) | catch broken links, missing images, orphan pages, invalid front matter and outdated examples before they ship |
 | [Explore the knowledge graph](solutions/graph.md) | see which pages document which commands, flags and settings, and where they disagree |
 | [Audit structure and findability](solutions/audit.md) | score a docs set and get a ranked list of what to fix first |
 | [Make docs agent-ready](solutions/agent-ready.md) | score how well AI agents can use the docs, and generate `llms.txt` and Markdown copies |
@@ -32,13 +32,13 @@ anywhere you have not configured.
 
 - [Command-line reference](reference/cli.md): every command and flag
 - [Configuration reference](reference/configuration.md): every key in `docsbot.yml`
-- [Check rules](reference/rules.md): the 31 rules, their groups and severities
+- [Check rules](reference/rules.md): the 37 rules, their groups and severities
 - [File formats](reference/file-formats.md): vocabulary, tasks, query log, templates and
   the files docsbot writes
 
 ## Background
 
-- [Changelog](improvements.md): what changed in v0.4.0, since v0.3.0
+- [Changelog](improvements.md): what changed in v0.5.0, since v0.4.0, and in earlier releases
 - [Design decisions](decisions.md): what was decided and why
 - [Contributing](https://github.com/kakabisht/Docs-toolkit/blob/main/CONTRIBUTING.md): how to report a bug, propose a change or send a pull
   request

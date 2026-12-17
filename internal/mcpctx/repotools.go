@@ -22,13 +22,13 @@ import (
 // results follow applied proposals. A nil func leaves its tool out. Nothing
 // uses the network unless Network is set and the call asks for it.
 type RepoTools struct {
-	Network    bool                                                                          // the person allowed external links and afdocs (mcp serve --network)
-	Check      func(ctx context.Context, run CheckRun) ([]finding.Finding, error)            // check
-	AgentReady func(ctx context.Context, afdocs bool, sample int) (*readiness.Report, error) // agent-ready check
-	Audit      func(ctx context.Context, parts []string) (*audit.Report, error)              // audit structure and findability
-	Explain    func(ctx context.Context, entity string) (*kg.Explanation, *kg.Graph, error)  // graph explain
-	GraphStats func(ctx context.Context, top int) (string, error)                            // graph stats, as text
-	Gaps       func(ctx context.Context, since string, limit int) (string, error)            // agent gaps, as text
+	Network    bool                                                                             // the person allowed external links and afdocs (mcp serve --network)
+	Check      func(ctx context.Context, run CheckRun) ([]finding.Finding, *finding.Run, error) // check, and what it checked
+	AgentReady func(ctx context.Context, afdocs bool, sample int) (*readiness.Report, error)    // agent-ready check
+	Audit      func(ctx context.Context, parts []string) (*audit.Report, error)                 // audit structure and findability
+	Explain    func(ctx context.Context, entity string) (*kg.Explanation, *kg.Graph, error)     // graph explain
+	GraphStats func(ctx context.Context, top int) (string, error)                               // graph stats, as text
+	Gaps       func(ctx context.Context, since string, limit int) (string, error)               // agent gaps, as text
 }
 
 // CheckRun says how check runs.
@@ -40,7 +40,7 @@ type CheckRun struct {
 // FindingsInput filters check and links.
 type FindingsInput struct {
 	File     string `json:"file,omitempty" jsonschema:"a page path, or a folder such as docs/guide/, to report on; the whole repository when empty"`
-	Rule     string `json:"rule,omitempty" jsonschema:"a rule id (link-missing-anchor) or group (links, images, structure, metadata, drafts)"`
+	Rule     string `json:"rule,omitempty" jsonschema:"a rule id (link-missing-anchor) or group (links, images, structure, metadata, examples, drafts)"`
 	Severity string `json:"severity,omitempty" jsonschema:"lowest severity to list: error, warning or info (default info: all)"`
 	Base     string `json:"base,omitempty" jsonschema:"a git ref such as origin/main: report only on files changed against it, as in a pull request"`
 	External bool   `json:"external,omitempty" jsonschema:"also fetch external URLs to find broken ones; refused unless the server was started with --network"`
@@ -178,13 +178,13 @@ func (rt *RepoTools) findings(ctx context.Context, in FindingsInput, only string
 	}
 	rule := strings.TrimSpace(in.Rule)
 	if rule != "" && !knownRule(rule) {
-		return refused(&pages.Refusal{Code: "rule_none", Message: fmt.Sprintf("no rule or group %q", rule), Fix: "Use a group (links, images, structure, metadata, drafts) or a rule id from a finding."}), nil, nil
+		return refused(&pages.Refusal{Code: "rule_none", Message: fmt.Sprintf("no rule or group %q", rule), Fix: "Use a group (links, images, structure, metadata, examples, drafts) or a rule id from a finding."}), nil, nil
 	}
 	if in.External && !rt.Network {
 		return refused(networkOff("external URLs are not fetched")), nil, nil
 	}
 	base := strings.TrimSpace(in.Base)
-	all, err := rt.Check(ctx, CheckRun{Base: base, External: in.External})
+	all, summary, err := rt.Check(ctx, CheckRun{Base: base, External: in.External})
 	if err != nil {
 		if base != "" {
 			return refused(&pages.Refusal{Code: "ref_none", Message: err.Error(), Fix: "Use a ref git knows, such as origin/main or HEAD~1 (fetch it first), or leave base empty for the whole repository."}), nil, nil
@@ -211,6 +211,10 @@ func (rt *RepoTools) findings(ctx context.Context, in FindingsInput, only string
 	var sb strings.Builder
 	c := finding.Counts(fs)
 	fmt.Fprintf(&sb, "%d findings: %d errors, %d warnings, %d info\n", len(fs), c[finding.Error], c[finding.Warning], c[finding.Info])
+	if lines := summary.Lines(); len(lines) > 0 {
+		// what was checked, so the numbers can be reproduced
+		fmt.Fprintf(&sb, "run: %s\n", strings.Join(lines, "; "))
+	}
 	if len(fs) == 0 {
 		return text(sb.String()), nil, nil
 	}
@@ -250,12 +254,10 @@ func (rt *RepoTools) findings(ctx context.Context, in FindingsInput, only string
 }
 
 func knownRule(r string) bool {
-	if _, ok := finding.Rules[r]; ok {
-		return true
-	}
-	switch finding.Category(r) {
-	case finding.Links, finding.Images, finding.Structure, finding.Metadata, finding.Drafts:
-		return true
+	for id, rule := range finding.Rules {
+		if id == r || string(rule.Category) == r {
+			return true
+		}
 	}
 	return false
 }

@@ -332,7 +332,7 @@ type filterFlags struct {
 
 func (ff *filterFlags) add(c *cobra.Command, defMax int) {
 	fl := c.Flags()
-	fl.StringSliceVar(&ff.types, "type", nil, "node types or entity kinds to keep: page, section, entity, tag, content-type, audience, version, owner, repository, partial, missing, command, config-key, …")
+	fl.StringSliceVar(&ff.types, "type", nil, "node types or entity kinds to keep: page, section, entity, tag, content-type, audience, version, owner, repository, partial, missing, command, config-key, component, …")
 	fl.StringVar(&ff.f.Section, "section", "", "pages under this path (e.g. guide/) and what they touch")
 	fl.StringVar(&ff.f.Tag, "tag", "", "pages with this tag and what they touch")
 	fl.StringVar(&ff.f.Entity, "entity", "", "this entity and the pages around it")

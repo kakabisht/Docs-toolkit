@@ -21,3 +21,19 @@ Text.
 --8<-- "snippets/missing.md"
 
 The TODO in the upstream tracker covers the rest.
+
+## Send data to Lumen Cloud
+
+```yaml
+exporters:
+  lumenhttp:
+    endpoint: https://cloud.lumen.example
+  # lumenhttp/backup:
+  #   endpoint: https://backup.lumen.example
+service:
+  pipelines:
+    traces:
+      exporters: [lumenhttp]
+```
+
+Older releases call the exporter `lumenhttp`.

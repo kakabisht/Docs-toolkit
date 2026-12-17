@@ -23,7 +23,9 @@ The graph holds these kinds of node:
 
 - **Pages and sections**, from your content.
 - **Entities** the docs talk about: commands, flags, configuration keys, API endpoints,
-  error messages, glossary terms and vocabulary terms.
+  error messages, glossary terms and vocabulary terms. In YAML examples, OpenTelemetry
+  Collector components are entities too, such as `otlp exporter`, wherever a section
+  defines one or a pipeline uses one.
 - **Metadata**: tags, content types, audiences, versions, owners (front matter or
   `CODEOWNERS`) and repositories.
 - **Includes** (partials) and **missing** nodes, the targets of broken links.
@@ -68,7 +70,12 @@ docsbot graph explain "server.port"
 ```
 
 `explain` lists every page that defines, documents or mentions the entity, with file and
-line, so you can see at a glance whether the docs contradict each other.
+line, so you can see at a glance whether the docs contradict each other. To find every page
+whose examples use a Collector component, name it with its kind:
+
+```bash
+docsbot graph explain "otlp exporter"
+```
 
 ## Draw the graph
 

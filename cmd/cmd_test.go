@@ -321,3 +321,42 @@ func TestAgentGapsAndRun(t *testing.T) {
 		t.Errorf("--judge without a provider: exit %d", code)
 	}
 }
+
+// TestRenamesBuild builds a rename map from component metadata and checks a
+// docs folder with it, end to end.
+func TestRenamesBuild(t *testing.T) {
+	src := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("exporter/lumenhttpexporter/metadata.yaml", "type: lumen_http\ndeprecated_type: lumenhttp\nstatus:\n  class: exporter\n")
+	write("receiver/lumenreceiver/metadata.yaml", "type: lumen\nstatus:\n  class: receiver\n")
+	code, out := run(t, "renames", "build", src)
+	if code != ExitOK || !strings.Contains(out, "lumenhttp: lumen_http") {
+		t.Fatalf("renames build: exit %d\n%s", code, out)
+	}
+	if code, out := run(t, "renames", "build", t.TempDir()); code != ExitError || !strings.Contains(out, "no component metadata.yaml") {
+		t.Errorf("an empty folder: exit %d %s", code, out)
+	}
+	if code, _ := run(t, "renames", "build", filepath.Join(src, "missing")); code != ExitError {
+		t.Errorf("a missing folder: exit %d", code)
+	}
+
+	// check a docs folder with the map
+	m := filepath.Join(t.TempDir(), "renames.yaml")
+	if err := os.WriteFile(m, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	docs := t.TempDir()
+	os.WriteFile(filepath.Join(docs, "index.md"), []byte("# Lumen\n\n```yaml\nexporters:\n  lumenhttp:\n```\n"), 0o644)
+	code, rep := run(t, "check", docs, "--offline", "--only", "examples", "--renames", m, "-f", "json", "--fail-level", "off")
+	if code != ExitOK || !strings.Contains(rep, `"rule": "deprecated-name"`) || !strings.Contains(rep, `"line": 5`) {
+		t.Errorf("check with the map: exit %d\n%s", code, rep)
+	}
+}

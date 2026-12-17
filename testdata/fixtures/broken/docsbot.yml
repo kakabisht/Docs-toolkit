@@ -1,3 +1,4 @@
 vocabulary: vocab.yaml
 check:
+  renames: renames.yaml
   schema: frontmatter.schema.yaml

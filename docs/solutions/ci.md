@@ -91,8 +91,12 @@ docsbot check docs -f junit -o docsbot-junit.xml
 Use `-f junit` for systems that show test reports (GitLab, Jenkins, CircleCI) and `-q` to
 keep progress messages out of the log.
 
+Every format carries a run summary: the docsbot version, the commit checked, the command and
+how each external URL was checked. In GitHub Actions, `-f github` prints it as a notice, so
+the log says what a run checked when you compare two runs.
+
 ## Related
 
-- [Check links, structure and front matter](check.md)
+- [Check links, structure, front matter and examples](check.md)
 - [Global flags and output formats](../reference/cli.md#global-flags)
 - [Decision D16: the GitHub Action runs one command](../decisions.md#d16-the-github-action-runs-one-command)

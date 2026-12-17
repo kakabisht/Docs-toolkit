@@ -39,7 +39,7 @@ These work with every command. Flags override the [configuration file](configura
 | `--delay` | `100ms` | minimum delay between requests to one host |
 | `--timeout` | `20s` | per-request timeout |
 | `--no-cache` | | don't read or write the HTTP cache |
-| `-f`, `--format` | `text` | output format: `text` or `json`. `check` also takes `github`, `sarif`, `junit`; `graph view` and `graph export` take their own |
+| `-f`, `--format` | `text` | output format: `text` or `json`. `check` also takes `github`, `sarif`, `junit` and `issue`; `graph view` and `graph export` take their own |
 | `-o`, `--output` | stdout | write output to a file |
 | `-q`, `--quiet` | | no progress output on stderr |
 | `-v`, `--version` | | print the version |
@@ -52,6 +52,7 @@ These work with every command. Flags override the [configuration file](configura
 | [`check`](#docsbot-check) | validate links, images, navigation, structure and front matter |
 | [`links`](#docsbot-links) | links and images only |
 | [`rules`](#docsbot-rules) | list every check rule |
+| [`renames`](#docsbot-renames) | build the rename map for the `deprecated-name` rule |
 | [`graph`](#docsbot-graph) | build, explore and export the knowledge graph |
 | [`audit`](#docsbot-audit) | structure and findability scores, with a fix-first list |
 | [`agent-ready`](#docsbot-agent-ready) | score and improve how well AI agents can use the docs |
@@ -75,20 +76,42 @@ docsbot check [SOURCE] [flags]
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--only` | all groups | rule groups to run: `links`, `images`, `structure`, `metadata`, `drafts` |
+| `--only` | all groups | rule groups to run: `links`, `images`, `structure`, `metadata`, `examples`, `drafts` |
 | `--rule` | | override a rule's severity, for example `--rule page-orphan=off` (repeatable) |
 | `--fail-level` | `error` | lowest severity that exits `1`: `error`, `warning`, `info`, `off` |
 | `--offline` | | don't fetch external URLs |
 | `--external-anchors` | | also check `#fragments` on external pages |
 | `--changed-only` | | report only on files changed against `--base`. Needs a local directory |
 | `--base` | `origin/main` | git ref to compare against with `--changed-only` |
+| `--renames` | `check.renames` | rename map file for the `deprecated-name` rule. Build one with [`docsbot renames build`](#docsbot-renames) |
+| `--validate-examples` | | run `check.code_validators` on code examples. They run local commands, so a config file in the repository you check can't run them on its own |
+| `--issue-form` | the repository's docs form | GitHub issue form (`.yml`) that `-f issue` fills in |
 
-Formats: `text`, `json`, `github`, `sarif`, `junit`.
+Formats: `text`, `json`, `github`, `sarif`, `junit`, `issue`.
+
+Every format carries a run summary: the docsbot version, the commit checked (local), the
+command, the pages read, and how many external URLs were fetched live, came from docsbot's
+cache or were not fetched, with the reason. JSON also lists every external URL with how it was
+checked, so you can tell why a URL was or wasn't checked. A finding about an external URL whose
+response came from docsbot's cache gives the date it was fetched.
+
+When some findings are out of scope (see [`check.scope`](configuration.md#check)), the text
+format lists them under their own headings, "Out of scope by the project's policy" and "Needs
+a maintainer's decision", and JSON counts them in its summary. `-f issue` files only the
+findings in scope and says how many it left out.
+
+`-f issue` writes one issue per rule, with the fields of the repository's issue form for docs
+(a form in `.github/ISSUE_TEMPLATE` whose file name, name or labels mention docs). Each field
+is under a `### <label>` heading, the way GitHub writes an issue made with a form: paste each
+section into its field, or the whole body into `gh issue create --body-file`. docsbot never
+ticks a form's checkboxes.
 
 ```bash
 docsbot check docs --only links --offline
 docsbot check --changed-only --base origin/main -f github
 docsbot check -f sarif -o docsbot.sarif
+docsbot check --only examples --renames renames.yaml --validate-examples
+docsbot check --only links -f issue -o issues.md
 ```
 
 ## docsbot links
@@ -107,6 +130,24 @@ List every check rule with its group and default severity. See the
 
 ```text
 docsbot rules
+```
+
+## docsbot renames
+
+### docsbot renames build
+
+Build the rename map the `deprecated-name` rule reads, from the `metadata.yaml` files of
+OpenTelemetry Collector components: each component's `type` and its `deprecated_type` names.
+Give it checkouts of the Collector repositories at the version your docs describe. It writes
+YAML to standard output, or to `-o`.
+
+```text
+docsbot renames build DIR... [flags]
+```
+
+```bash
+docsbot renames build ../opentelemetry-collector ../opentelemetry-collector-contrib -o renames.yaml
+docsbot check --only examples --renames renames.yaml
 ```
 
 ---
@@ -170,7 +211,7 @@ detail panel), `mermaid`, `dot`, `mindmap` (Mermaid mind map around `--root`), `
 | `--section` | | pages under this path (for example `guide/`) and what they touch |
 | `--tag` | | pages with this tag and what they touch |
 | `--depth` | `1`, or `2` with `--root` | hops from `--root`, `--entity`, `--tag` or `--section` |
-| `--type` | | node types or entity kinds to keep: `page`, `section`, `entity`, `tag`, `content-type`, `audience`, `version`, `owner`, `repository`, `partial`, `missing`, `command`, `config-key` … |
+| `--type` | | node types or entity kinds to keep: `page`, `section`, `entity`, `tag`, `content-type`, `audience`, `version`, `owner`, `repository`, `partial`, `missing`, `command`, `config-key`, `component` … |
 | `--inferred` | `true` | include inferred `related-to` and `overlaps-with` edges |
 | `--max-nodes` | `2000` | keep the most connected nodes (`0` for no limit) |
 
@@ -231,6 +272,10 @@ docsbot agent-ready check [SOURCE] [flags]
 | `--afdocs` | `auto` | run AFDocs: `auto` (when `npx` is available), `on` (required), `off` |
 | `--afdocs-arg` | | extra argument passed to AFDocs (repeatable) |
 | `--fail-under` | | exit `1` if the overall score is below this |
+
+On a live site, the check `markdown-copy-links` reads every Markdown copy that `llms.txt`
+lists and checks its links against the published site. It counts inline and reference-style
+links, and links to `.md` files, so you can compare the numbers with a scan of your own.
 
 ### docsbot agent-ready generate
 

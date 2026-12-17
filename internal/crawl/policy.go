@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -29,6 +30,17 @@ type pageRule struct {
 	re     *regexp.Regexp // site-relative path (blog/2019/post/), or the build output path for lychee
 	lychee bool
 	glob   string // path relative to the content root (links.skip_pages)
+	// pages matching glob are skipped once their date is before this
+	// (links.skip_older_than)
+	before time.Time
+}
+
+// AgeRule skips the links of pages matching Glob once their front matter
+// date is older than MaxAge.
+type AgeRule struct {
+	Glob   string
+	MaxAge time.Duration
+	Label  string // how the rule is named in findings and notes
 }
 
 // SkipsPage returns where the rule that excludes p's links comes from, or ""
@@ -44,6 +56,12 @@ func (lp *LinkPolicy) SkipsPage(p *model.Page) string {
 	built := "/public" + strings.TrimSuffix(p.Key, "/") + "/index.html"
 	for _, r := range lp.pages {
 		switch {
+		case !r.before.IsZero():
+			if p.Path != "" && Match(r.glob, p.Path) {
+				if d, ok := PageDate(p); ok && d.Before(r.before) {
+					return r.source
+				}
+			}
 		case r.glob != "":
 			if p.Path != "" && Match(r.glob, p.Path) {
 				return r.source
@@ -78,8 +96,17 @@ func (lp *LinkPolicy) SkipsLink(forms ...string) bool {
 }
 
 // loadPolicy reads the project's link-check policy when project is set, and
-// adds skipPages, globs from the links.skip_pages setting.
-func (s *Site) loadPolicy(skipPages []string, project bool) {
+// adds the links.skip_pages and links.skip_older_than settings.
+func (s *Site) loadPolicy(opt LocalOptions, project bool) {
+	skipPages := opt.SkipPages
+	if project {
+		switch lc, err := loadLinkCache(s.Root); {
+		case err != nil:
+			s.Notes = append(s.Notes, fmt.Sprintf("the project's link cache could not be read, so cached results are not compared with live ones: %v", err))
+		case lc != nil:
+			s.LinkCache = lc
+		}
+	}
 	lp := &LinkPolicy{}
 	var bad []string
 	add := func(source string, pats []string, lychee bool) int {
@@ -144,6 +171,18 @@ func (s *Site) loadPolicy(skipPages []string, project bool) {
 	if len(skipPages) > 0 {
 		lp.Sources = append(lp.Sources, "links.skip_pages")
 	}
+	now := opt.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	for _, a := range opt.SkipOlderThan {
+		src := a.Label
+		if src == "" {
+			src = fmt.Sprintf("links.skip_older_than (%s, %s)", a.Glob, a.MaxAge)
+		}
+		lp.pages = append(lp.pages, pageRule{source: src, glob: a.Glob, before: now.Add(-a.MaxAge)})
+		lp.Sources = append(lp.Sources, src)
+	}
 	if len(lp.Sources) == 0 {
 		return
 	}
@@ -160,4 +199,21 @@ func (s *Site) loadPolicy(skipPages []string, project bool) {
 		note += fmt.Sprintf("; %d patterns are not valid Go regular expressions and were left out (%s)", len(bad), strings.Join(bad[:min(len(bad), 3)], ", "))
 	}
 	s.Notes = append(s.Notes, note)
+}
+
+// PageDate returns a page's front matter date (date, else publishDate).
+func PageDate(p *model.Page) (time.Time, bool) {
+	for _, k := range []string{"date", "publishDate", "publishdate"} {
+		switch v := p.FrontMatter[k].(type) {
+		case time.Time:
+			return v, true
+		case string:
+			for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02"} {
+				if t, err := time.Parse(layout, strings.TrimSpace(v)); err == nil {
+					return t, true
+				}
+			}
+		}
+	}
+	return time.Time{}, false
 }

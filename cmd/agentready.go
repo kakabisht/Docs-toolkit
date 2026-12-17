@@ -18,10 +18,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kakabisht/Docs-toolkit/internal/agentready"
+	"github.com/kakabisht/Docs-toolkit/internal/check"
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
 	"github.com/kakabisht/Docs-toolkit/internal/fetch"
 	"github.com/kakabisht/Docs-toolkit/internal/graph"
 	"github.com/kakabisht/Docs-toolkit/internal/links"
+	"github.com/kakabisht/Docs-toolkit/internal/mdcopy"
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 	"github.com/kakabisht/Docs-toolkit/internal/parse"
 	"github.com/kakabisht/Docs-toolkit/internal/readiness"
@@ -142,6 +144,12 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 	}
 	lr := links.Check(ctx, g, client, links.Options{External: false, Ignore: ign})
 	checks := readiness.GraphChecks(g, lr, readiness.Options{MaxPageChars: cfg.Audit.MaxPageChars, MaxDepth: cfg.Audit.MaxDepth})
+	if s.Mode == crawl.Live && s.LLMSTxt.Found {
+		if copies := mdcopy.Copies(s.LLMSTxt.Location, s.LLMSTxt.Links); len(copies) > 0 {
+			progress("checking the links in %d Markdown copies llms.txt lists", len(copies))
+			checks = append(checks, readiness.MarkdownCopyCheck(mdcopy.Check(ctx, client, copies, check.LiveRoutes(s, copies))))
+		}
+	}
 
 	target := site
 	if target == "" {

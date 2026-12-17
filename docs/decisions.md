@@ -357,3 +357,57 @@ broken. On opentelemetry.io, most of a run's errors were of this kind.
 What would change it: running the generator itself (for example, Hugo rendering
 to memory) and checking its output would replace most of this modelling, at the
 cost of needing the generator and its build steps installed.
+
+## D21. Config examples: position decides, the real tool validates
+
+Three fixes on opentelemetry.io showed where name matching goes wrong. A
+setting called `protocol.otlp` inside the load-balancing exporter was reported
+as the renamed OTLP exporter, and renaming it would have broken those configs.
+Examples in lists over several lines, commented-out YAML and bare snippets were
+missed.
+
+- **A key's position says what it is.** A key is a component only directly
+  under `receivers`, `processors`, `exporters`, `connectors` or `extensions`, or
+  in a `service.pipelines` list. A bare snippet or inline code counts only when
+  the name is an old name in exactly one kind and no other kind's current name,
+  or, in text, when the words around it name the kind ("the `otlp` exporter").
+  The same goes for Mermaid diagram labels. YAML that doesn't parse is read by
+  indentation, so placeholders such as `...` don't hide an example.
+- **Renames come from the source of truth.** The rename map is built from each
+  component's `metadata.yaml` (`deprecated_type`), at the version the docs
+  describe, not from a list docsbot ships.
+- **Validate with the tool readers use.** A validator such as `otelcol-contrib
+  validate` decides whether an example is valid, not docsbot. With a rename map,
+  an example is validated with its old names and with the new ones, so a rename
+  finding says whether the change is safe and existing bugs are reported apart.
+  Any validator gets both versions: the new names go only where the example's
+  structure puts a component, never by search and replace.
+- **Commands run only when asked.** A `docsbot.yml` read from the repository
+  being checked could name any command, so validators run only with
+  `--validate-examples`. Without the flag, docsbot says they are configured.
+
+What would change it: a Collector that can validate a single component's config
+would replace the minimal-config wrapping.
+
+## D22. Evidence with every report
+
+Each report had to be rechecked by hand before it could be filed: a count with
+no counting method, a cached `206` taken for a pass, a line number that pointed
+at the link text instead of the URL.
+
+- **Say what was checked.** Every report format carries a run summary: version,
+  commit, command, pages read, and external URLs fetched live, served from
+  docsbot's cache, or not fetched, with the reason. JSON lists every URL.
+- **A cached pass is not a pass.** When a link fails live but the project's link
+  cache records it as passing, the finding (`link-cache-stale`) gives both
+  results, because the project's own check won't see it until the entry
+  expires. A finding from docsbot's own cache gives the date it was fetched.
+- **Point at what to fix.** Findings quote their source line. A reference-style
+  link is reported where its URL is written.
+- **Unverified is not broken.** An anchor missing from a page whose ids a script
+  adds in the browser is reported as unverified, not broken.
+- **Fit the project's workflow.** `-f issue` fills the repository's own issue
+  form, one issue per rule, and leaves checkboxes for a person to tick.
+- **Keep scope apart, not hidden.** Findings tracked in another issue or waiting
+  for a maintainer's decision (`check.scope`) are still reported, as `info` and
+  in lists of their own, so a reviewer sees them without filing them again.

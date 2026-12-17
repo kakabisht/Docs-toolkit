@@ -40,3 +40,10 @@ func Resolve(root, ref string) (string, error) {
 	}
 	return id, nil
 }
+
+// Dirty reports whether the working tree at root has changes to tracked files
+// that HEAD doesn't have. It is false when git can't tell.
+func Dirty(root string) bool {
+	out, err := exec.Command("git", "-C", root, "status", "--porcelain", "--untracked-files=no").Output()
+	return err == nil && len(bytes.TrimSpace(out)) > 0
+}

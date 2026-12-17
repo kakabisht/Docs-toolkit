@@ -2,6 +2,7 @@ package kg
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -9,7 +10,9 @@ import (
 	"github.com/BurntSushi/toml"
 	"gopkg.in/yaml.v3"
 
+	"github.com/kakabisht/Docs-toolkit/internal/collector"
 	"github.com/kakabisht/Docs-toolkit/internal/model"
+	"github.com/kakabisht/Docs-toolkit/internal/yamlkeys"
 )
 
 // occurrence is an entity found on a page.
@@ -66,6 +69,8 @@ func extractPage(p *model.Page, commands map[string]bool, glossaryPage bool) []o
 					}
 				}
 			}
+		case lang == "yaml" || lang == "yml":
+			occ = append(occ, yamlOccurrences(cb)...)
 		case configLangs[lang]:
 			for _, k := range configKeys(cb.Content, lang) {
 				add(occurrence{KConfig, k, EMentions, cb.Line, k})
@@ -196,7 +201,54 @@ func commandsIn(line, lang string, known map[string]bool) []cmdUse {
 	return out
 }
 
-// configKeys flattens a YAML, TOML or JSON example into dotted keys (depth ≤ 3).
+// yamlOccurrences reads a YAML example: its dotted keys (depth ≤ 3) and the
+// Collector components it defines or references, each on the line it is
+// written on. Examples that don't parse (placeholders such as "...") are read
+// line by line, and commented-out YAML is read too.
+func yamlOccurrences(cb model.CodeBlock) []occurrence {
+	sn := yamlkeys.Read(cb.Content)
+	lines := strings.Split(cb.Content, "\n")
+	span := func(i int) string {
+		if i >= 1 && i <= len(lines) {
+			return strings.TrimSpace(lines[i-1])
+		}
+		return ""
+	}
+	var occ []occurrence
+	seen := map[string]bool{}
+	for _, k := range sn.Keys {
+		if len(k.Path) > 3 {
+			continue
+		}
+		ok := true
+		for _, p := range k.Path {
+			if !identRe.MatchString(p) {
+				ok = false
+				break
+			}
+		}
+		key := strings.Join(k.Path, ".")
+		if !ok || seen[key] {
+			continue
+		}
+		seen[key] = true
+		occ = append(occ, occurrence{KConfig, key, EMentions, cb.LineOf(k.Line), key})
+	}
+	seenRef := map[string]bool{}
+	for _, r := range collector.Refs(sn) {
+		if r.Use == collector.Bare {
+			continue // kind unknown
+		}
+		name := r.Type + " " + r.Kind
+		if k := fmt.Sprintf("%s\x00%d", name, r.Line); !seenRef[k] {
+			seenRef[k] = true
+			occ = append(occ, occurrence{KComponent, name, EMentions, cb.LineOf(r.Line), span(r.Line)})
+		}
+	}
+	return occ
+}
+
+// configKeys flattens a TOML or JSON example into dotted keys (depth ≤ 3).
 func configKeys(src, lang string) []string {
 	var doc any
 	var err error

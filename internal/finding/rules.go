@@ -11,6 +11,7 @@ const (
 	Metadata  Category = "metadata"
 	Images    Category = "images"
 	Drafts    Category = "drafts"
+	Examples  Category = "examples"
 )
 
 // Rule describes one check.
@@ -47,6 +48,8 @@ func init() {
 	reg("link-external-timeout", Links, Warning, "External URL timed out or could not be reached")
 	reg("link-external-unverified", Links, Info, "External site refused an automated check (401, 403 or 429); verify by hand")
 	reg("link-external-anchor", Links, Warning, "External page exists but the #anchor was not found on it")
+	reg("markdown-copy-link-broken", Links, Warning, "A link in a Markdown copy that llms.txt lists returns 404 on the live site, as agents follow it")
+	reg("link-cache-stale", Links, Warning, "The project's link cache records a link as passing, but it fails live, so the project's own link check doesn't see it")
 	// images
 	reg("image-missing", Images, Error, "Image file does not exist")
 	reg("image-missing-alt", Images, Warning, "Image has no alt text")
@@ -66,6 +69,9 @@ func init() {
 	reg("frontmatter-missing-title", Metadata, Warning, "Page has no title in front matter or an H1")
 	reg("tag-not-in-vocabulary", Metadata, Warning, "Tag is not in the controlled vocabulary")
 	reg("tag-alias", Metadata, Warning, "Tag is an alias; use the preferred term")
+	// examples
+	reg("deprecated-name", Examples, Warning, "An example or inline code uses a component's old name (from the rename map)")
+	reg("code-example-invalid", Examples, Warning, "A code example fails the validator configured for its language (check.code_validators, with --validate-examples)")
 	// drafts
 	reg("draft-unverified-claims", Drafts, Error, "Draft marked ready still has unverified claims")
 }
