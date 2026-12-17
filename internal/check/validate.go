@@ -100,7 +100,7 @@ func (c *checker) validateExamples(ctx context.Context) {
 				}
 				ex := &example{file: file, cb: cb, v: v, inputs: []string{cb.Content}}
 				if v.Prepare == PrepareCollector {
-					cfg, err := collector.Minimal(cb.Content, c.kindOf)
+					cfg, err := collector.Minimal(cb.Content, func(t string) string { return c.kindOn(p, t) })
 					var se *collector.StructureError
 					switch {
 					case errors.As(err, &se):
@@ -199,6 +199,9 @@ send:
 		if ex.commented {
 			msg += " (in commented-out YAML)"
 		}
+		if unset := unsetVars(ex.cb.Content); len(unset) > 0 {
+			msg += " (it reads environment variables that weren't set when docsbot ran: " + strings.Join(unset, ", ") + ")"
+		}
 		hint := fmt.Sprintf("Run %s on the example for the full error. If it is a fragment on purpose, exclude it with the validator's skip pattern.", strings.Join(ex.v.Command, " "))
 		if ex.v.Prepare == PrepareCollector {
 			hint = fmt.Sprintf("Run %s for the full error. docsbot validated a minimal config built from the example: components its pipelines name but it leaves out are dropped, and an empty pipeline gets %s.", strings.Join(ex.v.Command, " "), collector.Filler)
@@ -264,14 +267,16 @@ func runValidator(ctx context.Context, v CodeValidator, content, file, dir strin
 // mention an error, or else the last line, at most 300 characters.
 func errorLines(out string) string {
 	var picked, all []string
+	details := false // the last line picked introduces details on the next lines
 	for _, l := range strings.Split(out, "\n") {
-		l = strings.TrimSpace(l)
+		l = strings.TrimSpace(validValues.ReplaceAllString(l, ""))
 		if l == "" {
 			continue
 		}
 		all = append(all, l)
-		if strings.Contains(strings.ToLower(l), "error") || strings.Contains(strings.ToLower(l), "invalid") {
+		if details || strings.Contains(strings.ToLower(l), "error") || strings.Contains(strings.ToLower(l), "invalid") {
 			picked = append(picked, l)
+			details = strings.HasSuffix(l, ":")
 		}
 	}
 	if len(picked) == 0 && len(all) > 0 {
@@ -280,12 +285,36 @@ func errorLines(out string) string {
 	if len(picked) == 0 {
 		return "it exited with an error and printed nothing"
 	}
-	s := strings.Join(picked[:min(len(picked), 3)], " ")
-	if r := []rune(s); len(r) > 300 {
-		s = string(r[:300]) + "…"
+	// a nested error names its cause last: keep the start and the end
+	s := strings.Join(picked, " ")
+	if r := []rune(s); len(r) > 400 {
+		s = string(r[:150]) + " … " + string(r[len(r)-250:])
 	}
 	return s
 }
+
+// envRef matches an environment variable in a config: ${env:NAME},
+// ${NAME}, with an optional :-default.
+var envRef = regexp.MustCompile(`\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(:-[^}]*)?\}`)
+
+// unsetVars lists the environment variables an example reads, without a
+// default, that aren't set: a validator sees them empty, which can be why
+// the example fails.
+func unsetVars(src string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range envRef.FindAllStringSubmatch(src, -1) {
+		if name := m[1]; m[2] == "" && !seen[name] && os.Getenv(name) == "" {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// validValues matches the list of every valid value some tools add to an
+// error, such as the Collector's component types: hundreds of names.
+var validValues = regexp.MustCompile(`\s*\(valid values: \[[^\]]*\]\)`)
 
 // SplitCommand splits a command line into words, keeping quoted words
 // whole. It doesn't expand anything: no shell runs the command.

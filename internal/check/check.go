@@ -291,6 +291,7 @@ type checker struct {
 	validated   int         // examples run through a validator
 	unvalidated int         // examples a validator could not take (fragments)
 	verdicts    map[fileLine]verdict
+	pageKinds   map[*model.Page]map[string]map[string]bool // component kinds each page's examples use
 	kindsUsed   map[string]map[string]bool
 	mdcopies    *mdcopy.Result // links in the Markdown copies llms.txt lists (live mode)
 	results     map[string]*fetch.Response

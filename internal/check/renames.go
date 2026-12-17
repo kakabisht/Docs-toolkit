@@ -187,14 +187,38 @@ func (c *checker) renamedKind(name string) string {
 	return ks[0]
 }
 
-// kindOf returns the kind of a component type where nothing in the example
-// says it: from the rename map, or the one kind the docs configure it as.
-func (c *checker) kindOf(t string) string {
+// kindOn returns the kind of a component type in an example on page p where
+// nothing in the example says it: from the rename map, or the one kind the
+// page's other examples configure it as. A snippet is read in its page's
+// context, so an OBI config's attributes: on a page with no Collector
+// processors is not taken for the attributes processor.
+func (c *checker) kindOn(p *model.Page, t string) string {
 	if k := c.renamedKind(t); k != "" {
 		return k
 	}
+	if c.pageKinds == nil {
+		c.pageKinds = map[*model.Page]map[string]map[string]bool{}
+	}
+	used, ok := c.pageKinds[p]
+	if !ok {
+		used = map[string]map[string]bool{}
+		for _, cb := range p.CodeBlocks {
+			if l := strings.ToLower(cb.Lang); l != "yaml" && l != "yml" {
+				continue
+			}
+			for _, r := range collector.Refs(yamlkeys.Read(cb.Content)) {
+				if r.Kind != "" {
+					if used[r.Type] == nil {
+						used[r.Type] = map[string]bool{}
+					}
+					used[r.Type][r.Kind] = true
+				}
+			}
+		}
+		c.pageKinds[p] = used
+	}
 	var only string
-	for k := range c.usedAs()[t] {
+	for k := range used[t] {
 		if only != "" {
 			return ""
 		}

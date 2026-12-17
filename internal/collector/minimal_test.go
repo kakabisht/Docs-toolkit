@@ -153,6 +153,13 @@ func TestMinimalNotConfig(t *testing.T) {
 		"apiVersion: apps/v1\nkind: Deployment\nspec:\n  replicas: 1\n",
 		"receivers:\n  lumen:\n    ...\n  - broken\n",
 		"endpoint: lumen:4317\n", // a setting, not a component
+		// serverless.yml: service is the app's name
+		"service: lumen-app\nprovider:\n  name: aws\nfunctions:\n  hello:\n    handler: handler.hello\n",
+		// otelcol components output and builder manifests: sections are lists
+		"buildinfo:\n  command: otelcol\nreceivers:\n  - name: lumen\nprocessors:\n  - memory_limiter\n",
+		"dist:\n  name: otelcol-lumen\nreceivers:\n  - gomod: example.com/lumen v1.0.0\nexporters:\n  - gomod: example.com/debug v1.0.0\n",
+		// SDK declarative configuration, with an extension of its own
+		"file_format: '1.0'\nextensions:\n  lumen:\n    version: '2.0'\n",
 	} {
 		if _, err := Minimal(src, kinds(map[string]string{"lumen": "receiver"})); !errors.Is(err, ErrNotConfig) {
 			t.Errorf("%q: got %v, want ErrNotConfig", src, err)
@@ -209,5 +216,38 @@ service:
 	}
 	if !strings.Contains(cfg.String(), "  lumen/backup:") {
 		t.Error("Rename changed the original")
+	}
+}
+
+// A top-level key the Collector doesn't know means another format, unless
+// it is a misspelling of one of the Collector's own keys, which is the
+// mistake to report.
+func TestMinimalTypoStaysConfig(t *testing.T) {
+	src := "processors:\n  batch: {}\nservices:\n  pipelines:\n    logs:\n      processors: [batch]\n"
+	c, err := Minimal(src, nil)
+	if err != nil {
+		t.Fatalf("got %v, want a config that keeps services: for the validator to reject", err)
+	}
+	if !strings.Contains(c.String(), "services:") {
+		t.Errorf("services: was dropped:\n%s", c.String())
+	}
+}
+
+// In Helm chart values, null removes one of the chart's defaults: the
+// component or pipeline is not in the config, so it isn't validated.
+func TestMinimalHelmNulls(t *testing.T) {
+	src := "config:\n  receivers:\n    jaeger: null\n    prometheus: null\n    otlp:\n      protocols:\n        grpc: {}\n  service:\n    pipelines:\n      traces:\n        receivers: [otlp]\n      metrics: null\n"
+	c, err := Minimal(src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := c.String()
+	for _, gone := range []string{"jaeger", "prometheus", "metrics"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("%s: null removes it, but it is in\n%s", gone, got)
+		}
+	}
+	if !strings.Contains(got, "otlp:") {
+		t.Errorf("otlp is missing from\n%s", got)
 	}
 }

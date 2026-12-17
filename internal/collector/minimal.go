@@ -97,14 +97,25 @@ func minimal(src string, kindOf func(string) string) (*Config, error) {
 
 // locate finds the Collector config in m: nil when there is none.
 func locate(m *yaml.Node, kindOf func(string) string, depth, offset int) (*yaml.Node, error) {
-	var sections []string
+	// a Collector section is a mapping: service: my-app (serverless.yml) and
+	// receivers: [- gomod: ...] (a builder manifest) are other formats
+	var sections, foreign []string
 	for i := 0; i+1 < len(m.Content); i += 2 {
-		if k := m.Content[i].Value; k == "service" || Sections[k] != "" {
+		k, v := m.Content[i].Value, m.Content[i+1]
+		switch {
+		case (k == "service" || Sections[k] != "") && (v.Kind == yaml.MappingNode || v.Tag == "!!null"):
 			sections = append(sections, k)
+		case k != "config" && !misspelt(k):
+			foreign = append(foreign, k)
 		}
 	}
 	cfgKey, cfg := entry(m, "config")
 	if len(sections) > 0 {
+		if cfgKey == nil && len(foreign) > 0 {
+			// keys the Collector doesn't know, and not misspellings of its
+			// own: another format (file_format: of SDK configuration)
+			return nil, nil
+		}
 		if cfgKey != nil {
 			verb := "is"
 			if len(sections) > 1 {
@@ -119,6 +130,9 @@ func locate(m *yaml.Node, kindOf func(string) string, depth, offset int) (*yaml.
 		switch {
 		case cfg.Kind == yaml.MappingNode:
 			if r, err := locate(cfg, kindOf, depth+1, offset); r != nil || err != nil {
+				if r != nil && depth == 0 {
+					dropNulls(r) // Helm chart values: null removes a default
+				}
 				return r, err
 			}
 		case cfg.Kind == yaml.ScalarNode && strings.Contains(cfg.Value, ":"):
@@ -166,6 +180,71 @@ func locate(m *yaml.Node, kindOf func(string) string, depth, offset int) (*yaml.
 		root.Content = append(root.Content, str(s), bySection[s])
 	}
 	return root, nil
+}
+
+// dropNulls removes the components and pipelines set to null, which in Helm
+// chart values take the chart's defaults out of the config.
+func dropNulls(root *yaml.Node) {
+	isNull := func(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
+	prune := func(m *yaml.Node) {
+		if m == nil || m.Kind != yaml.MappingNode {
+			return
+		}
+		var kept []*yaml.Node
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if !isNull(m.Content[i+1]) {
+				kept = append(kept, m.Content[i], m.Content[i+1])
+			}
+		}
+		m.Content = kept
+	}
+	for s := range Sections {
+		_, sec := entry(root, s)
+		prune(sec)
+	}
+	if _, svc := entry(root, "service"); svc != nil {
+		_, p := entry(svc, "pipelines")
+		prune(p)
+	}
+}
+
+// collectorKeys are the Collector config's own keys, top level and under
+// service, singular and plural.
+var collectorKeys = []string{"receivers", "processors", "exporters", "connectors", "extensions", "service", "pipelines", "telemetry",
+	"receiver", "processor", "exporter", "connector", "extension", "services", "pipeline"}
+
+// misspelt reports whether k is one of the Collector's own keys written
+// wrong, such as services: for service:, a mistake for the validator to
+// report rather than a sign of another format.
+func misspelt(k string) bool {
+	k = strings.ToLower(k)
+	for _, c := range collectorKeys {
+		if k == c || distance(k, c) <= 2 {
+			return true
+		}
+	}
+	return false
+}
+
+// distance is the Levenshtein distance between a and b.
+func distance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 // complete fills in what a config needs to validate on its own.

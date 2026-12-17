@@ -212,15 +212,30 @@ With `prepare: collector`, docsbot:
 - takes the config from the example, from its `config:` key (Helm chart values), or from
   `spec.config` (an `OpenTelemetryCollector` resource);
 - puts a bare snippet of one component's settings under its section, when the component's
-  kind is known from the rename map or from the docs' other examples;
+  kind is known from the rename map or from the other examples on its page;
+- leaves out components and pipelines that Helm chart values set to `null`, as the chart
+  removes them;
 - uses the commented-out lines when the example holds no config of its own;
 - drops the components a pipeline names that the example leaves out, and adds the `nop`
   receiver or exporter where a pipeline would have none, so every component the example
   defines is checked.
 
 An example that is not a Collector config, or that doesn't parse (placeholders such as
-`...`), is left out and counted in the run summary. Collector sections written beside a Helm
+`...`), is left out and counted in the run summary. So is YAML in another format that uses
+some of the same keys: a builder manifest, `otelcol components` output, an SDK configuration
+file (`file_format:`) or a `serverless.yml`. A top-level key that misspells one of the
+Collector's own, such as `services:`, is kept for the validator to report. Collector sections written beside a Helm
 chart's `config:` key, instead of under it, are reported without running the command.
+
+A failing example that reads environment variables (`${env:NAME}` or `${NAME}`, without a
+default) that weren't set when docsbot ran says so: the validator saw them empty, which may
+be why it failed. Set them where docsbot runs.
+
+Some failures depend on where the validator runs, not on the example. Some components
+validate only on their own platform, such as the OBI receiver on Linux and the Windows
+performance counters receiver on Windows. Others need a feature gate, which you can add to the
+command (`--feature-gates=...`). Run the validator where the docs' readers run the
+Collector, for example in a Linux CI job.
 
 With a rename map, each YAML example that uses old names is validated twice, with the old
 names and with the new ones, and its `deprecated-name` findings say which pass. With

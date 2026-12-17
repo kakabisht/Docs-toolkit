@@ -122,3 +122,82 @@ func TestValidatorsRunOnlyWhenNeeded(t *testing.T) {
 		}
 	}
 }
+
+// The detail a tool prints after a line that ends with a colon is the error
+// a person needs; the list of every valid value is not.
+func TestErrorLinesKeepDetails(t *testing.T) {
+	out := "Error: failed to get config: cannot unmarshal the configuration: decoding failed due to the following error(s):\n\n" +
+		"'exporters' unknown type: \"lumen\" for id: \"lumen\" (valid values: [debug nop otlp_grpc otlp_http zipkin])\n"
+	want := `Error: failed to get config: cannot unmarshal the configuration: decoding failed due to the following error(s): 'exporters' unknown type: "lumen" for id: "lumen"`
+	if got := errorLines(out); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A snippet of one component's settings is validated only where its page
+// configures that component, so another tool's YAML with a key that happens
+// to name a component is left out.
+func TestSnippetsReadInTheirPage(t *testing.T) {
+	t.Setenv("DOCSBOT_FAKE_VALIDATOR", "1")
+	dir := writeSite(t, map[string]string{
+		"docs/index.md": "# Lumen\n\n[Other](other.md)\n\n```yaml\nprocessors:\n  attributes:\n    actions: []\nservice:\n  pipelines:\n    traces:\n      processors: [attributes]\n```\n\n```yaml\nattributes:\n  actions: []\n```\n",
+		"docs/other.md": "# Other tool\n\n```yaml\nattributes:\n  select:\n    lumen_bytes:\n      include: ['*']\n```\n",
+	})
+	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := SplitCommand(fmt.Sprintf("%q -test.run=^TestHelperValidator$ -- {file}", os.Args[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := CodeValidator{Langs: map[string]bool{"yaml": true}, Command: cmd, Timeout: time.Minute, Prepare: PrepareCollector}
+	var st Stats
+	Run(context.Background(), s, Options{Offline: true, Validators: []CodeValidator{v}, Stats: &st})
+	if st.Validated != 2 || st.Unvalidated != 1 {
+		t.Errorf("validated %d, left out %d; want 2 (the config and its page's snippet) and 1 (the other tool's YAML)", st.Validated, st.Unvalidated)
+	}
+}
+
+// A nested error keeps the line that names the cause, however deep it is.
+func TestErrorLinesNested(t *testing.T) {
+	out := "Error: failed to get config: cannot unmarshal the configuration: decoding failed due to the following error(s):\n\n" +
+		"'exporters' error reading configuration for \"lumen_write\": decoding failed due to the following error(s):\n\n" +
+		"'' decoding failed due to the following error(s):\n\n" +
+		"'lumenexporter.Config' has invalid keys: sending_queue\n"
+	got := errorLines(out)
+	for _, want := range []string{"Error: failed to get config", `"lumen_write"`, "has invalid keys: sending_queue"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing from\n%s", want, got)
+		}
+	}
+}
+
+// An example that fails while it reads environment variables that aren't set
+// says so: the failure may be the empty values, not the example.
+func TestUnsetVariablesAreNamed(t *testing.T) {
+	t.Setenv("DOCSBOT_FAKE_VALIDATOR", "1")
+	t.Setenv("LUMEN_SET", "x")
+	dir := writeSite(t, map[string]string{"docs/index.md": "# Lumen\n\n" +
+		"```yaml\nexporters:\n  unknown_type:\n    key: ${env:LUMEN_UNSET_KEY}\n    site: ${LUMEN_UNSET_SITE}\n    other: ${env:LUMEN_SET}\n    port: ${env:LUMEN_PORT:-4317}\n```\n",
+	})
+	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := SplitCommand(fmt.Sprintf("%q -test.run=^TestHelperValidator$ -- {file}", os.Args[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := CodeValidator{Langs: map[string]bool{"yaml": true}, Command: cmd, Timeout: time.Minute}
+	var got []string
+	for _, f := range Run(context.Background(), s, Options{Offline: true, Validators: []CodeValidator{v}}) {
+		if f.Rule == "code-example-invalid" {
+			got = append(got, f.Message)
+		}
+	}
+	want := "(it reads environment variables that weren't set when docsbot ran: LUMEN_UNSET_KEY, LUMEN_UNSET_SITE)"
+	if len(got) != 1 || !strings.Contains(got[0], want) {
+		t.Errorf("got %q, want a message with %q", got, want)
+	}
+}

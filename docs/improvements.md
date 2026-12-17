@@ -52,7 +52,9 @@ commands, so they run only with `--validate-examples`.
 - With `prepare: collector`, docsbot builds a minimal Collector config from each example, as
   a person checking it by hand would. It reads Helm chart values (`config:`) and
   `OpenTelemetryCollector` resources (`spec.config`). Collector sections written beside
-  `config:` instead of under it are reported without running the tool.
+  `config:` instead of under it are reported without running the tool. YAML in other formats
+  that share Collector keys, such as builder manifests and SDK configuration files, is left
+  out.
   Examples that aren't Collector configs, or don't parse, are left out and counted in the
   run summary.
 - With a rename map, an example that uses old names is validated with the old names and
@@ -134,6 +136,9 @@ never run from a tool.
   doesn't include fails validation. Validate with a distribution that has it, or leave such
   examples out with `skip`.
 - Only YAML examples are validated with their old names and with their new ones.
+- A validator sees the environment docsbot runs in. Examples that read unset environment
+  variables, use components only built for another platform, or need a feature gate can fail
+  for that reason. The finding names unset variables.
 - The link cache is read at the repository root only.
 - In text, inline code with no kind beside it is reported only when the name is an old name
   of exactly one kind of component.
