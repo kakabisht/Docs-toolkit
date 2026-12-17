@@ -1,9 +1,24 @@
 ---
 title: Changelog
-description: What changed in each docsbot release, from v0.5.0 back to v0.4.0.
+description: What changed in each docsbot release, from v0.5.1 back to v0.4.0.
 ---
 
 # Changelog
+
+## v0.5.1
+
+Changes since v0.5.0.
+
+### Fixed
+
+- **The version of a `go install` build.** `docsbot --version` and the run summary said
+  `dev` for a build from `go install`, so a report didn't say which version made it. They now
+  give the module version, such as `0.5.1`. Release builds are unchanged.
+
+### Added
+
+- **`AGENTS.md`** at the repository root tells AI coding agents how to build and test
+  docsbot, which files are generated, and what not to change without asking.
 
 ## v0.5.0
 

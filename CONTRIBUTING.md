@@ -4,6 +4,9 @@ Thanks for helping. Bug reports, documentation fixes, new rules and pull request
 welcome. This guide covers how to report a problem, set up the code, make a change and get
 it merged.
 
+If you work with an AI coding agent, point it at [AGENTS.md](AGENTS.md). It sums up these
+rules for agents and links back here.
+
 ## Ways to contribute
 
 - **Report a bug.** Open an [issue](https://github.com/kakabisht/Docs-toolkit/issues) with
