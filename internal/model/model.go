@@ -19,6 +19,11 @@ type Link struct {
 	Section string `json:"section,omitempty"` // anchor of the heading the link sits under
 	Image   bool   `json:"image,omitempty"`
 	Nav     bool   `json:"nav,omitempty"` // site navigation (header, sidebar, footer), not page content
+	// Reference is set for a reference-style link ([text][label]). Its Line
+	// and Column are where the definition's URL is written ([label]: url),
+	// and TextLine is the line of the link text.
+	Reference bool `json:"reference,omitempty"`
+	TextLine  int  `json:"text_line,omitempty"`
 	// Decorative is set for an image whose alt attribute is present and
 	// empty (alt=""): WCAG's way to mark an image that carries no meaning.
 	Decorative bool `json:"decorative,omitempty"`
@@ -51,11 +56,25 @@ type CodeBlock struct {
 	Line    int    `json:"line,omitempty"`
 	Content string `json:"-"`
 	Fenced  bool   `json:"fenced,omitempty"` // fenced, delimited or <pre>, so a language can be declared
+	From    string `json:"from,omitempty"`   // file the block was written in, when it came from an include
 }
 
 // Taggable reports whether the block can declare a language. Indented
 // Markdown code can't; check, audit and agent-ready count only blocks that can.
 func (c CodeBlock) Taggable() bool { return c.Fenced }
+
+// LineOf is the file line of the block's content line i (1-based), or 0 when
+// the block's position is unknown (HTML pages). A fenced block's Line is its
+// opening fence; an indented block's is its first content line.
+func (c CodeBlock) LineOf(i int) int {
+	if c.Line <= 0 || i <= 0 {
+		return 0
+	}
+	if c.Fenced {
+		return c.Line + i
+	}
+	return c.Line + i - 1
+}
 
 // Include is a file pulled into a page (include shortcode, MDX import, AsciiDoc include::).
 type Include struct {
@@ -69,6 +88,12 @@ type Include struct {
 type Span struct {
 	Text string `json:"text"`
 	Line int    `json:"line,omitempty"`
+	From string `json:"from,omitempty"` // file the span was written in, when it came from an include
+	// Before and After are a little of the source text around an inline
+	// code span, within its paragraph, so a check can read what the prose
+	// says the code is: "the `otlp` exporter".
+	Before string `json:"-"`
+	After  string `json:"-"`
 }
 
 // Paragraph is a block of prose under a heading.
@@ -90,16 +115,20 @@ type Page struct {
 	Format      string          `json:"format"` // markdown | html
 	Headings    []Heading       `json:"headings"`
 	Anchors     map[string]bool `json:"-"`
-	Links       []Link          `json:"links"`
-	CodeBlocks  []CodeBlock     `json:"code_blocks"`
-	Words       int             `json:"words"`
-	Chars       int             `json:"chars"` // characters of content: the source of Markdown, the main text of HTML
-	Status      int             `json:"status,omitempty"`
-	FinalURL    string          `json:"final_url,omitempty"`
-	Source      string          `json:"source"` // llms.txt | sitemap | crawl | local
-	Aliases     []string        `json:"aliases,omitempty"`
-	Draft       bool            `json:"draft,omitempty"`
-	Err         string          `json:"error,omitempty"`
+	// AnchorsHidden says why some of an HTML page's anchors may not be in its
+	// HTML: it loads a script that adds ids in the browser, or none of its
+	// headings has an id. "" when the HTML is all there is.
+	AnchorsHidden string      `json:"-"`
+	Links         []Link      `json:"links"`
+	CodeBlocks    []CodeBlock `json:"code_blocks"`
+	Words         int         `json:"words"`
+	Chars         int         `json:"chars"` // characters of content: the source of Markdown, the main text of HTML
+	Status        int         `json:"status,omitempty"`
+	FinalURL      string      `json:"final_url,omitempty"`
+	Source        string      `json:"source"` // llms.txt | sitemap | crawl | local
+	Aliases       []string    `json:"aliases,omitempty"`
+	Draft         bool        `json:"draft,omitempty"`
+	Err           string      `json:"error,omitempty"`
 
 	// Local-repository fields.
 	RepoPath       string         `json:"repo_path,omitempty"` // path relative to the repository root

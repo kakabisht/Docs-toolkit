@@ -105,7 +105,7 @@ Exit codes: 0 success, 1 findings over the threshold, 2 bad input or failure.`,
 	pf.DurationVar(&gf.timeout, "timeout", 0, "per-request timeout (default 20s)")
 	pf.DurationVar(&gf.delay, "delay", 0, "minimum delay between requests to one host (default 100ms, or the config value)")
 
-	root.AddCommand(newCheckCmd(), newLinksCmd(), newRulesCmd(), newGraphCmd(), newAuditCmd(), newAgentReadyCmd(), newConvertCmd(), newDraftCmd(), newAgentCmd(), newMCPCmd(), newProposalsCmd(), newServeCmd())
+	root.AddCommand(newCheckCmd(), newLinksCmd(), newRulesCmd(), newGraphCmd(), newAuditCmd(), newAgentReadyCmd(), newConvertCmd(), newDraftCmd(), newAgentCmd(), newMCPCmd(), newProposalsCmd(), newServeCmd(), newRenamesCmd())
 	return root
 }
 
@@ -176,6 +176,11 @@ func loadConfig(sources ...string) (config.Config, error) {
 	for i, r := range cfg.Links.Rewrite {
 		if _, err := regexp.Compile(r.Match); err != nil {
 			return cfg, fmt.Errorf("config: links.rewrite[%d].match: %w", i, err)
+		}
+	}
+	for i, a := range cfg.Links.SkipOlderThan {
+		if a.Pages == "" || a.Days <= 0 {
+			return cfg, fmt.Errorf("config: links.skip_older_than[%d]: give pages (a glob such as blog/**) and days (more than 0)", i)
 		}
 	}
 	return cfg, nil
@@ -251,8 +256,14 @@ func localOptions(cfg config.Config) crawl.LocalOptions {
 			rw = append(rw, crawl.Rewrite{Match: re, Replace: r.Replace, Pages: r.Pages})
 		}
 	}
+	var ages []crawl.AgeRule
+	for _, a := range cfg.Links.SkipOlderThan { // loadConfig reports bad rules
+		ages = append(ages, crawl.AgeRule{Glob: a.Pages, MaxAge: time.Duration(a.Days) * 24 * time.Hour,
+			Label: fmt.Sprintf("links.skip_older_than (%s, %d days)", a.Pages, a.Days)})
+	}
 	return crawl.LocalOptions{
-		ContentDir: cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, BaseURL: cfg.BaseURL,
+		SkipOlderThan: ages,
+		ContentDir:    cfg.ContentDir, Routes: cfg.Routes, StaticDirs: cfg.StaticDirs, BaseURL: cfg.BaseURL,
 		Include: cfg.Include, Exclude: cfg.Exclude, MaxPages: cfg.MaxPages,
 		AnchorStyle: cfg.AnchorStyle, NavFile: cfg.NavFile, MDXLinkProps: cfg.MDXLinkProps,
 		Rewrites: rw, IncludeDirs: cfg.IncludeDirs, IncludeShortcodes: cfg.IncludeShortcodes, SkipPages: cfg.Links.SkipPages,

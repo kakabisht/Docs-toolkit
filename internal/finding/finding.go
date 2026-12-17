@@ -56,7 +56,21 @@ type Finding struct {
 	Message  string   `json:"message"`
 	Hint     string   `json:"hint,omitempty"`
 	Target   string   `json:"target,omitempty"` // link target, when the finding is about a link
+	// Excerpt is the source line the finding is on, trimmed, so a reader can
+	// see what it is about without opening the file.
+	Excerpt string `json:"excerpt,omitempty"`
+	// Scope is empty for a finding in scope, ScopeOut when the project's
+	// policy puts it out of scope (pages it doesn't maintain, work tracked
+	// in another issue), or ScopeDecide when a maintainer has to decide.
+	// The message ends with the reason.
+	Scope string `json:"scope,omitempty"`
 }
+
+// Scopes a finding can have besides in scope.
+const (
+	ScopeOut    = "out"
+	ScopeDecide = "decide"
+)
 
 // Sort orders findings by file, line, column, rule and message, so output
 // is identical across runs.

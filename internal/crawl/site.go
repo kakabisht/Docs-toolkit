@@ -57,6 +57,9 @@ type Site struct {
 	Notes []string
 	// Policy is the project's own link-check policy, when it has one (local mode).
 	Policy *LinkPolicy
+	// LinkCache is the project's link checker cache, when it has one (local
+	// mode): live failures of links it records as passing are reported.
+	LinkCache *LinkCache
 
 	docsy        bool         // Hugo site with the Docsy theme
 	docsyFull    bool         // Docsy without sidebar_menu_compact: the whole section's menu is on every page

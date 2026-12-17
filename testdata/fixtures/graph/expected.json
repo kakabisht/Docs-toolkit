@@ -367,7 +367,7 @@
       "type": "mentions",
       "derivation": "extracted",
       "file": "docs/configure.md",
-      "line": 12,
+      "line": 15,
       "span": "log_level"
     },
     {
@@ -376,7 +376,7 @@
       "type": "mentions",
       "derivation": "extracted",
       "file": "docs/configure.md",
-      "line": 12,
+      "line": 13,
       "span": "server"
     },
     {
@@ -385,7 +385,7 @@
       "type": "mentions",
       "derivation": "extracted",
       "file": "docs/configure.md",
-      "line": 12,
+      "line": 14,
       "span": "server.port"
     },
     {

@@ -98,6 +98,57 @@ type CheckConfig struct {
 	Schema       string            `yaml:"schema"`        // JSON Schema (JSON or YAML) for front matter
 	TodoPatterns []string          `yaml:"todo_patterns"` // regexes for leftover markers (replace the defaults)
 	EntryPages   []string          `yaml:"entry_pages"`   // page routes allowed to have no inbound links
+	// Renames is a rename map file (old and new component names by kind) for
+	// the deprecated-name rule; build one with `docsbot renames build`.
+	Renames string `yaml:"renames"`
+	// CodeValidators run local commands on code examples. They run only with
+	// --validate-examples: a config file read from the repository being
+	// checked must not be able to run commands on its own.
+	CodeValidators []CodeValidatorConfig `yaml:"code_validators"`
+	// Scope says which findings are out of scope because the work is tracked
+	// elsewhere, and which need a maintainer's decision. Both are reported
+	// as info, in lists of their own.
+	Scope ScopeConfig `yaml:"scope"`
+}
+
+// ScopeConfig sorts findings out of scope.
+type ScopeConfig struct {
+	// Tracked: findings on these pages are work tracked in another issue.
+	Tracked []ScopeRule `yaml:"tracked"`
+	// Decide: findings on these pages need a maintainer's decision, such as
+	// pages that describe a real organisation.
+	Decide []ScopeRule `yaml:"decide"`
+}
+
+// ScopeRule matches findings by page and rule.
+type ScopeRule struct {
+	Pages  []string `yaml:"pages"`  // globs relative to the content root, as in links.skip_pages
+	Rules  []string `yaml:"rules"`  // rule ids or groups (default: every rule)
+	Issue  string   `yaml:"issue"`  // tracked: the issue the work is tracked in
+	Reason string   `yaml:"reason"` // decide: what has to be decided
+}
+
+// AgeRule is a glob of pages and an age in days.
+type AgeRule struct {
+	Pages string `yaml:"pages"` // glob relative to the content root, as in skip_pages
+	Days  int    `yaml:"days"`
+}
+
+// CodeValidatorConfig is one validator: the examples it takes and the command
+// that checks one. {file} in the command is the example's file; without it the
+// example is passed on stdin. No shell runs the command.
+type CodeValidatorConfig struct {
+	Name    string        `yaml:"name"`    // label in findings (default: the command's first word)
+	Langs   []string      `yaml:"langs"`   // code block languages, such as [yaml, yml]
+	Match   string        `yaml:"match"`   // regex: only examples that contain it (such as ^receivers:)
+	Skip    string        `yaml:"skip"`    // regex: examples that contain it are not validated (such as placeholders)
+	Command string        `yaml:"command"` // such as "otelcol-contrib validate --config=file:{file}"
+	Timeout time.Duration `yaml:"timeout"` // per example (default 30s)
+	// Prepare is empty to validate each example as written, or "collector"
+	// to validate a minimal OpenTelemetry Collector config built from it
+	// (bare snippets wrapped, Helm config: taken out, pipelines filled in)
+	// and, with a rename map, the same config with the new component names.
+	Prepare string `yaml:"prepare"`
 }
 
 // LinksConfig tunes the broken link checker.
@@ -118,6 +169,10 @@ type LinksConfig struct {
 	// SkipPages are globs of pages whose links the project doesn't maintain:
 	// their link findings are reported as info.
 	SkipPages []string `yaml:"skip_pages"`
+	// SkipOlderThan reports link findings as info on pages whose front
+	// matter date is older than an age, as a policy of not updating old blog
+	// posts does: [{pages: "blog/**", days: 365}].
+	SkipOlderThan []AgeRule `yaml:"skip_older_than"`
 	// ProjectPolicy reads the project's own link-check configuration (lychee
 	// exclude and exclude_path, link_check_exclude_path front matter). Default true.
 	ProjectPolicy *bool `yaml:"project_policy"`
@@ -236,7 +291,7 @@ func Load(path string, searchDirs ...string) (Config, error) {
 	cfg.File = path
 	// file paths in the config are relative to the config file
 	dir := filepath.Dir(path)
-	for _, p := range []*string{&cfg.Vocabulary, &cfg.Check.Schema, &cfg.Audit.Tasks, &cfg.Audit.QueryLog} {
+	for _, p := range []*string{&cfg.Vocabulary, &cfg.Check.Schema, &cfg.Check.Renames, &cfg.Audit.Tasks, &cfg.Audit.QueryLog} {
 		if *p != "" && !filepath.IsAbs(*p) {
 			*p = filepath.Join(dir, *p)
 		}

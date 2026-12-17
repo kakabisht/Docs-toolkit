@@ -1,0 +1,30 @@
+name: Documentation issue
+description: You've found an issue with the Lumen documentation.
+labels: ['docs']
+type: bug
+body:
+  - type: textarea
+    id: change_description
+    attributes:
+      label: What needs to be changed?
+      description: Describe the update that is required.
+    validations:
+      required: true
+
+  - type: input
+    id: page_path
+    attributes:
+      label: Name + path of the page
+      description: The relative path and page title where you found a problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional context
+      description: Anything else that would be helpful.
+
+  - type: markdown
+    attributes:
+      value: Thanks for helping improve the Lumen docs.

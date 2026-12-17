@@ -28,7 +28,9 @@ The score combines two sets of checks:
   comes from AFDocs (`audit.afdocs_weight`).
 - **docsbot's whole-site checks**: `llms.txt` coverage, orphan pages, click depth, broken
   internal links, titles, descriptions, heading structure, page size, code block languages
-  and link text.
+  and link text. On a live site, `markdown-copy-links` also checks the links in each Markdown
+  copy `llms.txt` lists: agents follow them as written, so a link to `page.md` that the HTML
+  rewrites can break in the copy.
 
 On a live site, docsbot follows the `llms.txt` files that the top-level one links to on the
 same host, up to three levels and 200 files. Coverage counts the pages listed in all of

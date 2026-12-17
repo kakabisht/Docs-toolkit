@@ -1,9 +1,143 @@
 ---
 title: Changelog
-description: What changed in docsbot v0.4.0, since v0.3.0.
+description: What changed in each docsbot release, from v0.5.0 back to v0.4.0.
 ---
 
 # Changelog
+
+## v0.5.0
+
+Changes since v0.4.0.
+
+**Upgrade notes.**
+
+- Every format now carries a run summary. Text output ends with a `Run:` section, and JSON
+  has a `run` key and an `excerpt` on each finding. JSON no longer escapes `<`, `>` and `&`.
+  If a script reads the text output or compares JSON as text, check the first run after
+  upgrading.
+- Some line numbers move. A reference-style link (`[text][label]`) is reported where its URL
+  is written (`[label]: url`), not at the link text. Baselines that match findings by line
+  see these as new findings. A markdownlint comment by the link text still turns the rule
+  off.
+- A missing `#anchor` on a page whose ids a script adds in the browser is now
+  `link-external-unverified` (info), not `link-external-anchor` (warning).
+- New warnings: `link-cache-stale` on a local run that fetches external links, and
+  `markdown-copy-link-broken` on a live site. At the default fail level (`error`), they don't
+  fail a run.
+
+### Added
+
+**Old component names (`deprecated-name`).** Give docsbot a rename map with `--renames` or
+`check.renames` and it reports old component names in examples and in text.
+`docsbot renames build` writes the map from the components' `metadata.yaml` files, such as
+the OpenTelemetry Collector repositories at the version the docs describe. See
+[Check code examples after a rename](solutions/check.md#check-code-examples-after-a-rename).
+
+- A YAML key is a component only where its position says so: under `receivers`,
+  `processors`, `exporters`, `connectors` or `extensions`, or in a `service.pipelines` list.
+  A setting such as `protocols: otlp` inside an exporter isn't reported.
+- Lists over several lines, commented-out YAML and bare snippets of one component's
+  settings are read. YAML that doesn't parse, because of placeholders such as `...`, is read
+  by indentation.
+- In text, inline code is a component where the words around it say its kind ("the `otlp`
+  exporter", "`batch` and `otlp` exporters"). Mermaid diagram labels are read too.
+
+The rule is in a new group, `examples`: `--only examples`.
+
+**Validate examples with the real tool (`code-example-invalid`).** `check.code_validators`
+runs a command, such as `otelcol-contrib validate`, on the code examples in the languages
+you name, and reports the examples it rejects with the tool's error. Validators run local
+commands, so they run only with `--validate-examples`.
+
+- With `prepare: collector`, docsbot builds a minimal Collector config from each example, as
+  a person checking it by hand would. It reads Helm chart values (`config:`) and
+  `OpenTelemetryCollector` resources (`spec.config`). Collector sections written beside
+  `config:` instead of under it are reported without running the tool.
+  Examples that aren't Collector configs, or don't parse, are left out and counted in the
+  run summary.
+- With a rename map, an example that uses old names is validated with the old names and
+  with the new ones. Its `deprecated-name` findings say which pass, so you know whether the
+  rename is safe.
+- With `--changed-only`, only the examples in changed files are validated. A command given as
+  a path is relative to the config file.
+
+**Stale link caches (`link-cache-stale`).** docsbot reads the project's link cache
+(`link-cache.jsonc`, `link-cache.json` or `.lycheecache` at the repository root). A link
+that fails live but that the cache records as passing is reported with both results: the
+project's own check won't report it until the entry expires.
+
+**Old blog posts (`links.skip_older_than`).** For a policy of not updating old posts, link
+findings on pages older than an age you set, by their front matter `date` or `publishDate`,
+are `info`.
+
+**Links in Markdown copies.** On a live site, `check` reads each Markdown copy that
+`llms.txt` lists and reports links that return 404 or 410 as `markdown-copy-link-broken`.
+Agents follow the copy's links as written, so a link to `page.md` that the HTML rewrites can
+break in the copy. `agent-ready check` has a matching check, `markdown-copy-links`, that
+counts inline and reference-style links.
+
+**A run summary in every format.** Each report says what was checked: the docsbot version,
+the commit (and whether the working tree had changes), the command, the pages read, and how
+many external URLs were fetched live, came from docsbot's cache or weren't fetched, with the
+reason. JSON lists every external URL and how it was checked. `-f github` prints the summary
+as a notice. SARIF has it in the run's invocation and version control details, and JUnit in
+the suite's properties.
+
+**Excerpts.** In a local run, each finding quotes the source line it is on. The text format
+prints it under the finding, JSON has it as `excerpt`, and SARIF as the region's snippet.
+
+**Issues from findings (`-f issue`).** It writes one issue per rule with the fields of the
+repository's issue form for docs, a form in `.github/ISSUE_TEMPLATE` whose file name, name
+or labels mention docs. Name another form with `--issue-form`. docsbot never ticks a form's
+checkboxes.
+
+**Findings out of scope (`check.scope`).** List findings whose work is tracked in another
+issue (`tracked`, with the issue) or that need a maintainer's decision (`decide`, with the
+reason). They are reported as `info`. The text format lists them under their own headings,
+after the findings in scope, and `-f issue` leaves them out. Findings on pages the project's
+own link checker skips are listed apart in the same way.
+
+**Collector components in the graph.** Components in YAML examples are graph entities,
+named with their kind. `docsbot graph explain "otlp exporter"` lists every page whose
+examples define or use the component. `--type component` keeps them in `graph view` and
+`graph export`.
+
+**MCP.** The `check` and `links` tools return the run summary, with the `docsbot check`
+command that gives the same results, and `rule` takes the `examples` group. Code validators
+never run from a tool.
+
+### Changed
+
+- **Findings from docsbot's cache say so.** An external link finding whose response came
+  from docsbot's own cache gives the date the URL was fetched. `--no-cache` fetches it
+  again.
+- **Config keys in YAML examples are on their own line in the graph.** Before, every key was
+  at the first line of its code block. YAML that doesn't parse is read by indentation.
+
+### Fixed
+
+- **Reference-style links** were reported at the link text. They are now reported where the
+  URL is written, which is where you fix it.
+- **Code in included files.** A `code-missing-language` finding for a block in an included
+  file was reported on every page that includes it, at the included file's line. It's now
+  reported once, in the included file, as links and `content-todo` markers there already
+  were.
+- **Anchors that a script adds.** Pages that load AnchorJS or `anchorli.js`, call
+  `anchors.add(` or have no heading ids in their HTML add their ids in the browser. A link to
+  one of their anchors was reported as missing. It is now unverified, for a person to check.
+
+### Known limitations
+
+- Code validators run only from the command line with `--validate-examples`, never from
+  `docsbot mcp serve`.
+- With `prepare: collector`, an example that uses a component your Collector distribution
+  doesn't include fails validation. Validate with a distribution that has it, or leave such
+  examples out with `skip`.
+- Only YAML examples are validated with their old names and with their new ones.
+- The link cache is read at the repository root only.
+- In text, inline code with no kind beside it is reported only when the name is an old name
+  of exactly one kind of component.
+- `-f issue` reads GitHub issue forms (`.yml`), not Markdown issue templates.
 
 ## v0.4.0
 

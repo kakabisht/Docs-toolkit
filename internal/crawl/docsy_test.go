@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 )
@@ -194,6 +195,33 @@ func TestProjectLinkPolicy(t *testing.T) {
 	}
 	if p := loadDocsy(t, LocalOptions{NoProjectPolicy: true, SkipPages: []string{"blog/2025/**"}}); p.Policy.SkipsPage(pageAt(t, p, "content/en/blog/2025/new.md")) != "links.skip_pages" {
 		t.Error("links.skip_pages not applied")
+	}
+}
+
+func TestSkipOlderThan(t *testing.T) {
+	rule := []AgeRule{{Glob: "blog/**", MaxAge: 365 * 24 * time.Hour, Label: "links.skip_older_than (blog/**, 365 days)"}}
+	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
+	// new.md is dated 2025-03-01
+	if p := loadDocsy(t, LocalOptions{NoProjectPolicy: true, SkipOlderThan: rule, Now: day("2026-12-17")}); p.Policy.SkipsPage(pageAt(t, p, "content/en/blog/2025/new.md")) != rule[0].Label {
+		t.Error("a post over a year old is checked")
+	}
+	if p := loadDocsy(t, LocalOptions{NoProjectPolicy: true, SkipOlderThan: rule, Now: day("2025-06-01")}); p.Policy.SkipsPage(pageAt(t, p, "content/en/blog/2025/new.md")) != "" {
+		t.Error("a post three months old is skipped")
+	}
+	if p := loadDocsy(t, LocalOptions{NoProjectPolicy: true, SkipOlderThan: rule, Now: day("2026-12-17")}); p.Policy.SkipsPage(pageAt(t, p, "content/en/docs/_index.md")) != "" {
+		t.Error("a page outside the glob is skipped")
+	}
+}
+
+func TestPageDate(t *testing.T) {
+	for _, v := range []any{"2025-03-01", "2025-03-01T10:00:00Z", "2025-03-01 10:00:00", time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)} {
+		d, ok := PageDate(&model.Page{FrontMatter: map[string]any{"date": v}})
+		if !ok || d.Format("2006-01-02") != "2025-03-01" {
+			t.Errorf("%v: %v %v", v, d, ok)
+		}
+	}
+	if _, ok := PageDate(&model.Page{FrontMatter: map[string]any{"date": "soon"}}); ok {
+		t.Error("a date that isn't one was read")
 	}
 }
 

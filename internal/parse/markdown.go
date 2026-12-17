@@ -14,6 +14,7 @@ import (
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 )
@@ -138,6 +139,25 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 		}
 	}
 
+	// where each reference definition's URL is written ([label]: url), so a
+	// reference-style link is reported where it can be fixed
+	defs := map[string]int{}
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if d, ok := n.(*ast.LinkReferenceDefinition); ok && entering {
+			if start := blockStart(d); start >= 0 {
+				pos := start
+				if i := bytes.Index(body[start:], d.Destination); i >= 0 && len(d.Destination) > 0 {
+					pos = start + i
+				}
+				label := string(util.ToLinkReference(d.Label))
+				if _, dup := defs[label]; !dup { // the first definition wins
+					defs[label] = pos
+				}
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -170,7 +190,15 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 			}
 		case *ast.Link:
 			pos := inlineStart(n, body)
-			p.Links = append(p.Links, model.Link{Href: string(n.Destination), Text: nodeText(n, body), Line: lines.of(pos), Column: lines.col(pos), Section: section})
+			l := model.Link{Href: string(n.Destination), Text: nodeText(n, body), Line: lines.of(pos), Column: lines.col(pos), Section: section}
+			if n.Reference != nil {
+				l.Reference = true
+				if d, ok := defs[string(util.ToLinkReference(n.Reference.Value))]; ok {
+					l.TextLine = l.Line
+					l.Line, l.Column = lines.of(d), lines.col(d)
+				}
+			}
+			p.Links = append(p.Links, l)
 		case *ast.Image:
 			pos := inlineStart(n, body)
 			p.Links = append(p.Links, model.Link{Href: string(n.Destination), Text: nodeText(n, body), Line: lines.of(pos), Column: lines.col(pos), Section: section, Image: true})
@@ -180,7 +208,9 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 				p.Links = append(p.Links, model.Link{Href: string(n.URL(body)), Text: string(n.Label(body)), Line: lines.of(pos), Column: lines.col(pos), Section: section})
 			}
 		case *ast.CodeSpan:
-			p.InlineCode = append(p.InlineCode, model.Span{Text: nodeText(n, body), Line: lines.of(inlineStart(n, body))})
+			start := inlineStart(n, body)
+			before, after := spanContext(body, start)
+			p.InlineCode = append(p.InlineCode, model.Span{Text: nodeText(n, body), Line: lines.of(start), Before: before, After: after})
 			return ast.WalkSkipChildren, nil
 		case *ast.FencedCodeBlock:
 			p.CodeBlocks = append(p.CodeBlocks, model.CodeBlock{Lang: string(n.Language(body)), Lines: n.Lines().Len(), Line: fenceLine(n, body, lines), Content: blockText(n, body), Fenced: true})
@@ -463,4 +493,45 @@ func fenceLine(n *ast.FencedCodeBlock, src []byte, li lineIndex) int {
 		return li.of(st) - 1
 	}
 	return 0
+}
+
+// spanContext returns up to 60 bytes of source before and after the inline
+// code span that starts at start (its opening backticks), within the
+// paragraph: it stops at a blank line.
+func spanContext(src []byte, start int) (before, after string) {
+	if start < 0 || start >= len(src) {
+		return "", ""
+	}
+	k := 0
+	for start+k < len(src) && src[start+k] == '`' {
+		k++
+	}
+	end := -1
+	for i := start + k; i < len(src); {
+		if src[i] != '`' {
+			i++
+			continue
+		}
+		j := i
+		for j < len(src) && src[j] == '`' {
+			j++
+		}
+		if j-i == k {
+			end = j
+			break
+		}
+		i = j
+	}
+	if end < 0 {
+		return "", ""
+	}
+	a := string(src[end:min(len(src), end+60)])
+	if i := strings.Index(a, "\n\n"); i >= 0 {
+		a = a[:i]
+	}
+	b := string(src[max(0, start-60):start])
+	if i := strings.LastIndex(b, "\n\n"); i >= 0 {
+		b = b[i+2:]
+	}
+	return strings.ReplaceAll(b, "\n", " "), strings.ReplaceAll(a, "\n", " ")
 }

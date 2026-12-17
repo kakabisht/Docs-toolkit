@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 	"github.com/kakabisht/Docs-toolkit/internal/parse"
@@ -47,6 +48,12 @@ type LocalOptions struct {
 	// SkipPages are globs of pages whose links the project doesn't maintain;
 	// their link findings are reported as info (links.skip_pages).
 	SkipPages []string
+	// SkipOlderThan are globs of pages whose link findings are reported as
+	// info once their front matter date is older than an age
+	// (links.skip_older_than).
+	SkipOlderThan []AgeRule
+	// Now is the time ages are measured from (default: the time of the run).
+	Now time.Time
 	// NoProjectPolicy ignores the project's own link-check configuration
 	// (lychee, link_check_exclude_path).
 	NoProjectPolicy bool
@@ -247,7 +254,7 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 	s.LLMSTxt = s.localLLMSTxt()
 	s.loadNav(opt.NavFile)
 	s.loadRedirects()
-	s.loadPolicy(opt.SkipPages, !opt.NoProjectPolicy)
+	s.loadPolicy(opt, !opt.NoProjectPolicy)
 	return s, nil
 }
 
@@ -724,8 +731,19 @@ func (s *Site) resolveIncludes(pg *model.Page, contentAbs string, depth int) {
 			}
 			pg.Links = append(pg.Links, l)
 		}
-		pg.CodeBlocks = append(pg.CodeBlocks, sub.CodeBlocks...)
-		pg.InlineCode = append(pg.InlineCode, sub.InlineCode...)
+		// code keeps its file too, so findings in it go where it is written
+		for _, cb := range sub.CodeBlocks {
+			if cb.From == "" {
+				cb.From = inc.Path
+			}
+			pg.CodeBlocks = append(pg.CodeBlocks, cb)
+		}
+		for _, sp := range sub.InlineCode {
+			if sp.From == "" {
+				sp.From = inc.Path
+			}
+			pg.InlineCode = append(pg.InlineCode, sp)
+		}
 		for _, para := range sub.Paragraphs {
 			if para.From == "" {
 				para.From = inc.Path

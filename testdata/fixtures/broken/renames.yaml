@@ -1,0 +1,3 @@
+renames:
+  exporter:
+    lumenhttp: lumen_http

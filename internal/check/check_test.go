@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/kakabisht/Docs-toolkit/internal/fetch"
 	"github.com/kakabisht/Docs-toolkit/internal/finding"
 	"github.com/kakabisht/Docs-toolkit/internal/model"
+	"github.com/kakabisht/Docs-toolkit/internal/renames"
 	"github.com/kakabisht/Docs-toolkit/internal/vocab"
 )
 
@@ -37,6 +39,11 @@ func runFixture(t *testing.T, dir string) []finding.Finding {
 	}
 	if opt.Vocab, err = vocab.Load(filepath.Join(dir, "vocab.yaml")); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "renames.yaml")); err == nil {
+		if opt.Renames, err = renames.Load(filepath.Join(dir, "renames.yaml")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return Run(context.Background(), s, opt)
 }
@@ -69,8 +76,8 @@ func TestBrokenFixture(t *testing.T) {
 		seen[f.Rule] = true
 	}
 	for _, id := range finding.RuleIDs() {
-		if strings.HasPrefix(id, "link-external-") || id == "draft-unverified-claims" {
-			continue // covered by TestExternal and the draft tests
+		if strings.HasPrefix(id, "link-external-") || id == "draft-unverified-claims" || id == "code-example-invalid" || id == "link-cache-stale" || id == "markdown-copy-link-broken" {
+			continue // covered by TestExternal, the draft tests, TestCodeValidators, TestLinkCacheStale and TestLiveMarkdownCopies
 		}
 		if !seen[id] {
 			t.Errorf("rule %s not exercised by the broken fixture", id)
@@ -90,6 +97,10 @@ func TestExternal(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte(`<html><body><h2 id="present">x</h2></body></html>`))
 	})
+	mux.HandleFunc("/scripted", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<html><head><script src="/js/anchorli.js"></script></head><body><h2 id="spec">Spec</h2><ol><li>Item</li></ol></body></html>`))
+	})
 	mux.HandleFunc("/gone", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
 	mux.HandleFunc("/deleted", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(410) })
 	mux.HandleFunc("/error", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) })
@@ -105,7 +116,7 @@ func TestExternal(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "docs"), 0o755)
 	var body strings.Builder
 	body.WriteString("---\ntitle: Links\n---\n\n")
-	for _, p := range []string{"ok", "ok#present", "ok#absent", "gone", "deleted", "error", "moved", "temp", "bot", "busy", "slow"} {
+	for _, p := range []string{"ok", "ok#present", "ok#absent", "scripted#spec-item-11", "gone", "deleted", "error", "moved", "temp", "bot", "busy", "slow"} {
 		body.WriteString("- [" + p + "](" + srv.URL + "/" + p + ")\n")
 	}
 	body.WriteString("- [placeholder](https://example.com/docs)\n")
@@ -122,14 +133,15 @@ func TestExternal(t *testing.T) {
 		got[strings.TrimPrefix(f.Target, srv.URL+"/")] = f.Rule
 	}
 	want := map[string]string{
-		"ok#absent": "link-external-anchor",
-		"gone":      "link-external-broken",
-		"deleted":   "link-external-broken",
-		"error":     "link-external-server-error",
-		"moved":     "link-external-redirect",
-		"bot":       "link-external-unverified",
-		"busy":      "link-external-unverified",
-		"slow":      "link-external-timeout",
+		"ok#absent":             "link-external-anchor",
+		"scripted#spec-item-11": "link-external-unverified",
+		"gone":                  "link-external-broken",
+		"deleted":               "link-external-broken",
+		"error":                 "link-external-server-error",
+		"moved":                 "link-external-redirect",
+		"bot":                   "link-external-unverified",
+		"busy":                  "link-external-unverified",
+		"slow":                  "link-external-timeout",
 	}
 	for k, rule := range want {
 		if got[k] != rule {
@@ -256,6 +268,148 @@ func TestLiveMarkdownTwins(t *testing.T) {
 	for k := range got {
 		if strings.Contains(k, "organizations") || strings.Contains(k, "my-org") {
 			t.Errorf("reported %s", k)
+		}
+	}
+}
+
+// TestLinkCacheStale reports a link the project's link cache records as
+// passing that fails live.
+func TestLinkCacheStale(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ok", func(w http.ResponseWriter, r *http.Request) {})
+	mux.HandleFunc("/gone", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
+	mux.HandleFunc("/known", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := writeSite(t, map[string]string{
+		"docs/index.md": "# Links\n\n- [ok](" + srv.URL + "/ok)\n- [gone](" + srv.URL + "/gone)\n- [known](" + srv.URL + "/known)\n",
+		"link-cache.jsonc": `{
+  // results of the last lychee run
+  "` + srv.URL + `/ok": {"result": 200, "when": "2026-12-13T05:39:45Z", "via": "lychee",},
+  "` + srv.URL + `/gone": {"result": 206, "when": "2026-12-13T05:42:05Z", "via": "double-check",},
+  "` + srv.URL + `/known": {"result": 404, "when": "2026-12-13T05:42:05Z",},
+}`,
+	})
+	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.LinkCache.Len() != 3 {
+		t.Fatalf("cache entries: %d", s.LinkCache.Len())
+	}
+	client := fetch.New(fetch.Options{Timeout: time.Second, Retries: 1, Backoff: 10 * time.Millisecond})
+	var got []string
+	for _, f := range Run(context.Background(), s, Options{Client: client, CheckLocalhost: true}) {
+		if f.Rule == "link-cache-stale" {
+			got = append(got, strings.ReplaceAll(f.Message, srv.URL, "SRV"))
+		}
+	}
+	want := []string{"SRV/gone returns 404 live, but link-cache.jsonc records it as passing (206 on 2026-12-13)"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestLiveMarkdownCopies reports links in the Markdown copies that llms.txt
+// lists that don't resolve on the live site, as agents follow them.
+func TestLiveMarkdownCopies(t *testing.T) {
+	text := func(ct, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", ct)
+			w.Write([]byte(body))
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/llms.txt", text("text/plain", "# Lumen\n\n- [Install](/docs/install/index.md)\n- [Configure](/docs/configure/index.md)\n"))
+	mux.HandleFunc("/docs/install/index.md", text("text/markdown", "# Install\n\nSee [configure](../configure/index.md) and [the overview](overview.md).\n\nAlso [the settings][set].\n\n[set]: ../configure.md\n"))
+	mux.HandleFunc("/docs/configure/index.md", text("text/markdown", "# Configure\n"))
+	mux.HandleFunc("/docs/install/{$}", text("text/html", `<html><body><main><h1>Install</h1><a href="/docs/configure/">Configure</a></main></body></html>`))
+	mux.HandleFunc("/docs/configure/{$}", text("text/html", `<html><body><main><h1>Configure</h1><a href="/docs/install/">Install</a></main></body></html>`))
+	mux.HandleFunc("/{$}", text("text/html", `<html><body><main><h1>Lumen</h1><a href="/docs/install/">Install</a></main></body></html>`))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	client := fetch.New(fetch.Options{Timeout: 2 * time.Second})
+	s, err := crawl.LoadLive(context.Background(), client, srv.URL+"/", crawl.LiveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range Run(context.Background(), s, Options{Client: client, CheckLocalhost: true}) {
+		if f.Rule == "markdown-copy-link-broken" {
+			got = append(got, fmt.Sprintf("%s:%d %s", strings.TrimPrefix(f.File, srv.URL), f.Line, strings.ReplaceAll(f.Message, srv.URL, "")))
+		}
+	}
+	want := []string{
+		"/docs/install/index.md:3 overview.md resolves to /docs/install/overview.md, which returns 404",
+		"/docs/install/index.md:7 ../configure.md (reference-style) resolves to /docs/configure.md, which returns 404",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+// TestCachedResultsAreLabelled: a finding that rests on docsbot's cache says
+// so, with the date it was fetched.
+func TestCachedResultsAreLabelled(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/gone", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dir := writeSite(t, map[string]string{"docs/index.md": "# Links\n\n[gone](" + srv.URL + "/gone)\n"})
+	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fetch.New(fetch.Options{Timeout: time.Second, CacheDir: t.TempDir(), CacheTTL: time.Hour})
+	msgs := func() string {
+		var out []string
+		var st Stats
+		for _, f := range Run(context.Background(), s, Options{Client: client, CheckLocalhost: true, Stats: &st}) {
+			if f.Rule == "link-external-broken" {
+				out = append(out, f.Message)
+			}
+		}
+		return fmt.Sprintf("%s | live %d cached %d", strings.Join(out, ";"), st.Live, st.Cached)
+	}
+	if got := msgs(); !strings.HasSuffix(got, "returns 404 | live 1 cached 0") {
+		t.Errorf("first run: %s", got)
+	}
+	if got := msgs(); !strings.Contains(got, "returns 404 (docsbot's cache, fetched ") || !strings.HasSuffix(got, "| live 0 cached 1") {
+		t.Errorf("second run: %s", got)
+	}
+}
+
+// TestScopeRules puts findings on pages whose work is tracked elsewhere out
+// of scope, and findings on pages a maintainer decides on in a list of their
+// own, both as info.
+func TestScopeRules(t *testing.T) {
+	dir := writeSite(t, map[string]string{
+		"docs/index.md":        "# Lumen\n\n[gone](missing.md)\n",
+		"docs/obi/index.md":    "# OBI\n\n[gone](missing.md)\n\n## \n",
+		"docs/acme/index.md":   "# Acme at scale\n\n[gone](missing.md)\n",
+		"docs/acme/details.md": "# Acme details\n\n[gone](missing.md)\n",
+	})
+	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := []ScopeRule{
+		{Scope: finding.ScopeOut, Pages: []string{"obi/**"}, Rules: map[string]bool{"links": true}, Reason: "tracked in #10962"},
+		{Scope: finding.ScopeDecide, Pages: []string{"acme/index.md"}, Reason: "needs a maintainer's decision: describes a real organisation"},
+	}
+	got := map[string]string{}
+	for _, f := range Run(context.Background(), s, Options{Offline: true, Scope: rules}) {
+		got[f.File+" "+f.Rule] = fmt.Sprintf("%s %s %s", f.Scope, f.Severity, f.Message)
+	}
+	for key, want := range map[string]string{
+		"docs/index.md link-missing-file":        " error Links to a page or file that does not exist: missing.md",
+		"docs/obi/index.md link-missing-file":    "out info Links to a page or file that does not exist: missing.md (tracked in #10962)",
+		"docs/obi/index.md heading-empty":        " error Heading has no text", // the rule is for links only
+		"docs/acme/index.md link-missing-file":   "decide info Links to a page or file that does not exist: missing.md (needs a maintainer's decision: describes a real organisation)",
+		"docs/acme/details.md link-missing-file": " error Links to a page or file that does not exist: missing.md",
+	} {
+		if got[key] != want {
+			t.Errorf("%s:\n got %q\nwant %q", key, got[key], want)
 		}
 	}
 }

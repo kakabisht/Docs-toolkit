@@ -1,8 +1,11 @@
 package kg
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
@@ -77,5 +80,49 @@ func TestIncludedTextIsNotOverlap(t *testing.T) {
 	}
 	if !overlaps[[2]string{PageID("/docs/copy-a"), PageID("/docs/copy-b")}] {
 		t.Error("the pages with copied text don't overlap")
+	}
+}
+
+// Collector components in YAML examples are entities, at the line that first
+// defines or references one on each page, so explain finds every page whose
+// examples use it. A setting under a component (protocols: grpc) is not one.
+func TestCollectorComponents(t *testing.T) {
+	root := t.TempDir()
+	pipelines := "---\ntitle: Pipelines\n---\n\n# Pipelines\n\n```yaml\nreceivers:\n  lumen:\n    protocols:\n      grpc:\nexporters:\n  lumen/backup:\n    endpoint: example:4317\nservice:\n  pipelines:\n    traces:\n      receivers: [lumen]\n      exporters:\n        - lumen/backup\n```\n"
+	backup := "---\ntitle: Backup\n---\n\n# Backup\n\n```yaml\nservice:\n  pipelines:\n    logs:\n      exporters: [lumen/backup]\n```\n"
+	for rel, b := range map[string]string{"docs/index.md": "# Lumen\n\nSee [pipelines](pipelines.md) and [backup](backup.md).\n", "docs/pipelines.md": pipelines, "docs/backup.md": backup} {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := crawl.LoadLocal(root, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := Build(s, Options{NoSimilarity: true})
+	where := func(q string) string {
+		x, err := g.Explain(q)
+		if err != nil {
+			return err.Error()
+		}
+		var out []string
+		for _, e := range x.Mentions {
+			out = append(out, fmt.Sprintf("%s:%d %s", e.File, e.Line, e.Span))
+		}
+		sort.Strings(out)
+		return strings.Join(out, ", ")
+	}
+	for q, want := range map[string]string{
+		"lumen exporter": "docs/backup.md:11 exporters: [lumen/backup], docs/pipelines.md:13 lumen/backup:",
+		"lumen receiver": "docs/pipelines.md:9 lumen:",
+		"grpc receiver":  `nothing in the graph matches "grpc receiver"`,
+	} {
+		if got := where(q); got != want {
+			t.Errorf("%s: %s\nwant %s", q, got, want)
+		}
 	}
 }

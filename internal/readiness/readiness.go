@@ -11,6 +11,7 @@ import (
 
 	"github.com/kakabisht/Docs-toolkit/internal/graph"
 	"github.com/kakabisht/Docs-toolkit/internal/links"
+	"github.com/kakabisht/Docs-toolkit/internal/mdcopy"
 )
 
 // Status of a check.
@@ -357,6 +358,35 @@ func GraphChecks(g *graph.Graph, lr *links.Report, opt Options) []Check {
 		out = append(out, c)
 	}
 	return out
+}
+
+// MarkdownCopyCheck scores the links in the Markdown copies llms.txt lists
+// (live sites): agents read the copies and follow their links as written.
+func MarkdownCopyCheck(res *mdcopy.Result) Check {
+	c := Check{ID: "markdown-copy-links", Title: "Links in Markdown copies resolve", Weight: 2}
+	if res == nil || res.Copies == 0 {
+		c.Status, c.Message = Skip, "llms.txt lists no Markdown copies"
+		return c
+	}
+	total := res.Inline + res.Reference
+	bi, br := res.BrokenBy()
+	c.Score = 1
+	if total > 0 {
+		c.Score = 1 - float64(bi+br)/float64(total)
+	}
+	c.Status = grade3(c.Score, 1, 0.95)
+	c.Message = fmt.Sprintf("%d of %d links in %d Markdown copies return 404 (%d of %d inline, %d of %d reference-style); %d of the links point at .md files (%d inline, %d reference-style)",
+		bi+br, total, res.Copies, bi, res.Inline, br, res.Reference, res.MDInline+res.MDReference, res.MDInline, res.MDReference)
+	if len(res.Failed) > 0 {
+		c.Message += fmt.Sprintf("; %d copies could not be fetched", len(res.Failed))
+	}
+	if bi+br > 0 {
+		c.Fix = "Point the copies' links at published URLs. A file link the source keeps (page.md) resolves next to the copy, where nothing is published: have the site generator rewrite it to the page's URL in the Markdown output."
+		for _, l := range res.Broken[:min(len(res.Broken), 5)] {
+			c.Examples = append(c.Examples, fmt.Sprintf("%s:%d %s (%d)", l.Copy, l.Line, l.Href, l.Status))
+		}
+	}
+	return c
 }
 
 // GraphScore is the weighted score (0-100) of non-skipped checks.

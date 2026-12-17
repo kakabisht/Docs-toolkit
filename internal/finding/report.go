@@ -10,27 +10,44 @@ import (
 )
 
 // Formats lists the supported reporter names.
-var Formats = []string{"text", "json", "github", "sarif", "junit"}
+var Formats = []string{"text", "json", "github", "sarif", "junit", "issue"}
 
-// Write prints findings in the named format. tool and version label SARIF output.
-func Write(w io.Writer, format string, fs []Finding, tool, version string) error {
+// Write prints a report in the named format. Each format carries the run
+// summary, when there is one.
+func Write(w io.Writer, format string, rep Report) error {
+	fs := rep.Findings
+	tool, version := "docsbot", ""
+	if rep.Run != nil {
+		tool, version = rep.Run.Tool, rep.Run.Version
+	}
 	switch format {
 	case "text", "":
-		return Text(w, fs)
+		return Text(w, fs, rep.Run)
 	case "json":
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false) // excerpts quote HTML: keep it readable
 		c := Counts(fs)
-		return enc.Encode(map[string]any{
-			"summary":  map[string]int{"error": c[Error], "warning": c[Warning], "info": c[Info], "total": len(fs)},
+		summary := map[string]int{"error": c[Error], "warning": c[Warning], "info": c[Info], "total": len(fs)}
+		if in, out, decide := ByScope(fs); len(out)+len(decide) > 0 {
+			summary["in_scope"], summary["out_of_scope"], summary["needs_decision"] = len(in), len(out), len(decide)
+		}
+		doc := map[string]any{
+			"summary":  summary,
 			"findings": nonNil(fs),
-		})
+		}
+		if rep.Run != nil {
+			doc["run"] = rep.Run
+		}
+		return enc.Encode(doc)
 	case "github":
-		return GitHub(w, fs)
+		return GitHub(w, fs, rep.Run)
 	case "sarif":
-		return SARIF(w, fs, tool, version)
+		return SARIF(w, fs, tool, version, rep.Run)
 	case "junit":
-		return JUnit(w, fs, tool)
+		return JUnit(w, fs, tool, rep.Run)
+	case "issue":
+		return Issue(w, fs, rep.Run, rep.Issue)
 	}
 	return fmt.Errorf("unknown format %q (%s)", format, strings.Join(Formats, ", "))
 }
@@ -42,8 +59,54 @@ func nonNil(fs []Finding) []Finding {
 	return fs
 }
 
-// Text groups findings by file for people reading a terminal.
-func Text(w io.Writer, fs []Finding) error {
+// Text groups findings by file for people reading a terminal, and ends with
+// the run summary.
+func Text(w io.Writer, fs []Finding, run *Run) error {
+	in, out, decide := ByScope(fs)
+	if len(out)+len(decide) == 0 {
+		textFindings(w, fs)
+	} else {
+		// three lists, so what is left to do is apart from what isn't
+		for i, part := range []struct {
+			title string
+			fs    []Finding
+		}{{"In scope", in}, {"Out of scope by the project's policy", out}, {"Needs a maintainer's decision", decide}} {
+			if len(part.fs) == 0 {
+				continue
+			}
+			if i > 0 {
+				fmt.Fprintln(w)
+			}
+			fmt.Fprintf(w, "== %s (%d) ==\n\n", part.title, len(part.fs))
+			textFindings(w, part.fs)
+		}
+	}
+	c := Counts(fs)
+	if len(fs) > 0 {
+		fmt.Fprintln(w)
+	}
+	fmt.Fprintf(w, "%s, %s, %d info\n", plural(c[Error], "error"), plural(c[Warning], "warning"), c[Info])
+	writeRunText(w, run)
+	return nil
+}
+
+// ByScope splits findings into those in scope, those out of scope by the
+// project's policy, and those that need a maintainer's decision.
+func ByScope(fs []Finding) (in, out, decide []Finding) {
+	for _, f := range fs {
+		switch f.Scope {
+		case ScopeOut:
+			out = append(out, f)
+		case ScopeDecide:
+			decide = append(decide, f)
+		default:
+			in = append(in, f)
+		}
+	}
+	return
+}
+
+func textFindings(w io.Writer, fs []Finding) {
 	cur := "\x00"
 	for _, f := range fs {
 		if f.File != cur {
@@ -65,20 +128,21 @@ func Text(w io.Writer, fs []Finding) error {
 			}
 		}
 		fmt.Fprintf(w, "  %-7s %-8s %s  [%s]\n", loc, f.Severity, f.Message, f.Rule)
+		if f.Excerpt != "" {
+			fmt.Fprintf(w, "  %-7s %-8s > %s\n", "", "", f.Excerpt)
+		}
 		if f.Hint != "" {
 			fmt.Fprintf(w, "  %-7s %-8s hint: %s\n", "", "", f.Hint)
 		}
 	}
-	c := Counts(fs)
-	if len(fs) > 0 {
-		fmt.Fprintln(w)
-	}
-	fmt.Fprintf(w, "%s, %s, %d info\n", plural(c[Error], "error"), plural(c[Warning], "warning"), c[Info])
-	return nil
 }
 
-// GitHub writes workflow commands that GitHub Actions shows as annotations.
-func GitHub(w io.Writer, fs []Finding) error {
+// GitHub writes workflow commands that GitHub Actions shows as annotations,
+// and the run summary as a notice.
+func GitHub(w io.Writer, fs []Finding, run *Run) error {
+	if lines := run.Lines(); len(lines) > 0 {
+		fmt.Fprintf(w, "::notice title=%s::%s\n", ghEscapeProp("docsbot run"), ghEscapeData(strings.Join(lines, "\n")))
+	}
 	for _, f := range fs {
 		level := map[Severity]string{Error: "error", Warning: "warning", Info: "notice"}[f.Severity]
 		var props []string
@@ -109,8 +173,9 @@ func ghEscapeProp(s string) string {
 	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
 }
 
-// SARIF writes a SARIF 2.1.0 log for code-scanning tools.
-func SARIF(w io.Writer, fs []Finding, tool, version string) error {
+// SARIF writes a SARIF 2.1.0 log for code-scanning tools. The run summary
+// goes in the run's invocation and properties.
+func SARIF(w io.Writer, fs []Finding, tool, version string, run *Run) error {
 	used := map[string]bool{}
 	for _, f := range fs {
 		used[f.Rule] = true
@@ -146,7 +211,14 @@ func SARIF(w io.Writer, fs []Finding, tool, version string) error {
 			}
 			loc := map[string]any{"artifactLocation": map[string]string{"uri": f.File}}
 			if len(region) > 0 {
-				loc["region"] = region
+				reg := map[string]any{}
+				for k, v := range region {
+					reg[k] = v
+				}
+				if f.Excerpt != "" {
+					reg["snippet"] = map[string]string{"text": f.Excerpt}
+				}
+				loc["region"] = reg
 			}
 			res["locations"] = []map[string]any{{"physicalLocation": loc}}
 		}
@@ -158,13 +230,23 @@ func SARIF(w io.Writer, fs []Finding, tool, version string) error {
 	if rules == nil {
 		rules = []map[string]any{}
 	}
+	sr := map[string]any{
+		"tool":    map[string]any{"driver": map[string]any{"name": tool, "version": version, "rules": rules}},
+		"results": results,
+	}
+	if run != nil {
+		sr["invocations"] = []map[string]any{{"commandLine": run.Command, "executionSuccessful": true}}
+		props := *run
+		props.URLs = nil // the per-URL list is in the JSON report
+		sr["properties"] = map[string]any{"docsbot": props}
+		if run.Commit != "" {
+			sr["versionControlProvenance"] = []map[string]any{{"repositoryUri": firstNonEmpty(run.Source, "."), "revisionId": run.Commit}}
+		}
+	}
 	doc := map[string]any{
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
 		"version": "2.1.0",
-		"runs": []map[string]any{{
-			"tool":    map[string]any{"driver": map[string]any{"name": tool, "version": version, "rules": rules}},
-			"results": results,
-		}},
+		"runs":    []map[string]any{sr},
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -182,7 +264,12 @@ func sarifLevel(s Severity) string {
 }
 
 // JUnit writes one test case per file; findings at warning or above fail it.
-func JUnit(w io.Writer, fs []Finding, tool string) error {
+// The run summary goes in the suite's properties.
+func JUnit(w io.Writer, fs []Finding, tool string, run *Run) error {
+	type property struct {
+		Name  string `xml:"name,attr"`
+		Value string `xml:"value,attr"`
+	}
 	type failure struct {
 		Message string `xml:"message,attr"`
 		Type    string `xml:"type,attr"`
@@ -194,11 +281,12 @@ func JUnit(w io.Writer, fs []Finding, tool string) error {
 		Failures []failure `xml:"failure"`
 	}
 	type suite struct {
-		XMLName  xml.Name `xml:"testsuite"`
-		Name     string   `xml:"name,attr"`
-		Tests    int      `xml:"tests,attr"`
-		Failures int      `xml:"failures,attr"`
-		Cases    []tc     `xml:"testcase"`
+		XMLName    xml.Name   `xml:"testsuite"`
+		Name       string     `xml:"name,attr"`
+		Tests      int        `xml:"tests,attr"`
+		Failures   int        `xml:"failures,attr"`
+		Properties []property `xml:"properties>property,omitempty"`
+		Cases      []tc       `xml:"testcase"`
 	}
 	byFile := map[string][]Finding{}
 	var files []string
@@ -209,6 +297,13 @@ func JUnit(w io.Writer, fs []Finding, tool string) error {
 		byFile[f.File] = append(byFile[f.File], f)
 	}
 	s := suite{Name: tool}
+	for i, l := range run.Lines() {
+		name := "run"
+		if i > 0 {
+			name = fmt.Sprintf("run.%d", i)
+		}
+		s.Properties = append(s.Properties, property{name, l})
+	}
 	for _, file := range files {
 		c := tc{Name: file, Class: tool}
 		for _, f := range byFile[file] {
@@ -238,4 +333,13 @@ func plural(n int, word string) string {
 		return "1 " + word
 	}
 	return fmt.Sprintf("%d %ss", n, word)
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
 }

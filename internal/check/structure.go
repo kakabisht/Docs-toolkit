@@ -62,7 +62,7 @@ func (c *checker) structure() {
 				continue
 			}
 			if cb.Line > 0 || p.Format != "html" {
-				c.e.Add("code-missing-language", f, cb.Line, 0, "", "Code block has no language", "Add one (```bash, ```yaml, ```text) so readers and agents can tell commands from output.")
+				c.e.Add("code-missing-language", srcFile(p, cb.From), cb.Line, 0, "", "Code block has no language", "Add one (```bash, ```yaml, ```text) so readers and agents can tell commands from output.")
 			} else {
 				untagged++
 			}

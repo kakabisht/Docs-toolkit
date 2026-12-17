@@ -18,8 +18,10 @@ import (
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
 	"github.com/kakabisht/Docs-toolkit/internal/fetch"
 	"github.com/kakabisht/Docs-toolkit/internal/finding"
+	"github.com/kakabisht/Docs-toolkit/internal/mdcopy"
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 	"github.com/kakabisht/Docs-toolkit/internal/parse"
+	"github.com/kakabisht/Docs-toolkit/internal/renames"
 	"github.com/kakabisht/Docs-toolkit/internal/vocab"
 )
 
@@ -40,7 +42,27 @@ type Options struct {
 	TodoPatterns    []*regexp.Regexp
 	EntryKeys       []string // pages that are allowed to have no inbound links (home page)
 	CheckLocalhost  bool     // check localhost URLs too (staging sites, tests)
-	Progress        func(done, total int)
+	// Renames are old component names to report (rule deprecated-name).
+	Renames *renames.Map
+	// Validators run local commands on code examples (rule
+	// code-example-invalid), in ValidateDir (default: the repository root).
+	Validators  []CodeValidator
+	ValidateDir string
+	Progress    func(done, total int)
+	// Stats, when set, is filled in with what the run checked and how.
+	Stats *Stats
+	// Scope sorts findings out of scope (work tracked elsewhere) or into
+	// the list a maintainer decides on.
+	Scope []ScopeRule
+}
+
+// ScopeRule matches findings on pages (globs relative to the content root)
+// and of rules (ids or groups; none: every rule).
+type ScopeRule struct {
+	Scope  string // finding.ScopeOut or finding.ScopeDecide
+	Pages  []string
+	Rules  map[string]bool
+	Reason string // ends the message: "tracked in #10962"
 }
 
 // DefaultIgnoreURLs are hosts that never resolve publicly: localhost,
@@ -67,22 +89,33 @@ func Run(ctx context.Context, s *crawl.Site, opt Options) []finding.Finding {
 	if s.Only != "" && e.Filter == nil {
 		e.Filter = map[string]bool{s.Only: true}
 	}
-	c := &checker{s: s, opt: opt, e: e, inbound: map[string]bool{}, external: map[string][]extRef{}, conditional: map[fileLine]bool{}}
+	c := &checker{s: s, opt: opt, e: e, inbound: map[string]bool{}, external: map[string][]extRef{}, conditional: map[fileLine]bool{}, refText: map[fileLine][]int{}}
 	c.links(ctx)
 	c.navigation()
 	c.structure()
 	c.metadata()
 	c.drafts()
-	e.Findings = suppressed(e.Findings, s.Pages)
+	c.validateExamples(ctx) // before deprecatedNames, which shows its results
+	c.deprecatedNames()
+	e.Findings = suppressed(e.Findings, s.Pages, c.refText)
 	e.Findings = c.policy(e.Findings)
+	e.Findings = c.scope(e.Findings)
 	e.Findings = c.conditionals(e.Findings)
 	e.Findings = sitewide(e.Findings, len(s.Pages))
-	return e.Result()
+	if opt.Stats != nil {
+		*opt.Stats = *c.stats()
+	}
+	fs := e.Result()
+	excerpts(fs, s)
+	return fs
 }
 
 // suppressed drops findings that a comment in the page turns off, such as
 // <!-- markdownlint-disable heading-increment --> for heading-skipped-level.
-func suppressed(fs []finding.Finding, pages []*model.Page) []finding.Finding {
+// A reference-style link is reported where its URL is written, but the
+// comment is by the link text, as markdownlint reads it: the finding is
+// dropped when the rule is off where every link that uses the URL is written.
+func suppressed(fs []finding.Finding, pages []*model.Page, refText map[fileLine][]int) []finding.Finding {
 	byFile := map[string]*model.Page{}
 	for _, p := range pages {
 		if len(p.Suppress) > 0 {
@@ -94,12 +127,22 @@ func suppressed(fs []finding.Finding, pages []*model.Page) []finding.Finding {
 	}
 	out := fs[:0]
 	for _, f := range fs {
-		if p := byFile[f.File]; p != nil && p.Suppressed(f.Rule, f.Line) {
+		if p := byFile[f.File]; p != nil && (p.Suppressed(f.Rule, f.Line) || allSuppressed(p, f.Rule, refText[fileLine{f.File, f.Line}])) {
 			continue
 		}
 		out = append(out, f)
 	}
 	return out
+}
+
+// allSuppressed reports whether rule is off at each of lines (and there is one).
+func allSuppressed(p *model.Page, rule string, lines []int) bool {
+	for _, l := range lines {
+		if !p.Suppressed(rule, l) {
+			return false
+		}
+	}
+	return len(lines) > 0
 }
 
 // policy reports link findings on pages the project's own link checker skips
@@ -118,7 +161,45 @@ func (c *checker) policy(fs []finding.Finding) []finding.Finding {
 	for i := range fs {
 		if src, ok := skip[fs[i].File]; ok && linkRule(fs[i].Rule) {
 			fs[i].Severity = finding.Info
+			fs[i].Scope = finding.ScopeOut
 			fs[i].Message += " (the project's link checker skips this page: " + src + ")"
+		}
+	}
+	return fs
+}
+
+// scope applies the scope rules: the first that matches a finding in scope
+// puts it out of scope or in the list a maintainer decides on, as info.
+func (c *checker) scope(fs []finding.Finding) []finding.Finding {
+	if len(c.opt.Scope) == 0 {
+		return fs
+	}
+	paths := map[string]string{} // file -> path relative to the content root
+	for _, p := range c.s.Pages {
+		paths[fileOf(p)] = p.Path
+	}
+	for i := range fs {
+		f := &fs[i]
+		if f.Scope != "" {
+			continue
+		}
+		for _, r := range c.opt.Scope {
+			if len(r.Rules) > 0 && !r.Rules[f.Rule] && !r.Rules[string(finding.Rules[f.Rule].Category)] {
+				continue
+			}
+			p := paths[f.File]
+			hit := false
+			for _, g := range r.Pages {
+				if p != "" && crawl.Match(g, p) {
+					hit = true
+					break
+				}
+			}
+			if hit {
+				f.Scope, f.Severity = r.Scope, finding.Info
+				f.Message += " (" + r.Reason + ")"
+				break
+			}
 		}
 	}
 	return fs
@@ -203,6 +284,17 @@ type checker struct {
 	// links written inside a template conditional of an included file, by
 	// file and line
 	conditional map[fileLine]bool
+	// refText: for the line a reference-style link's URL is written on, the
+	// lines of the link texts that use it
+	refText     map[fileLine][]int
+	yaml        []yamlBlock // YAML examples, read once
+	validated   int         // examples run through a validator
+	unvalidated int         // examples a validator could not take (fragments)
+	verdicts    map[fileLine]verdict
+	kindsUsed   map[string]map[string]bool
+	mdcopies    *mdcopy.Result // links in the Markdown copies llms.txt lists (live mode)
+	results     map[string]*fetch.Response
+	skipped     map[string]string // external URLs not fetched, and why
 }
 
 type fileLine struct {
@@ -282,10 +374,15 @@ func (c *checker) links(ctx context.Context) {
 					from = &model.Page{Key: p.Key, Path: filepath.ToSlash(rel), Anchors: p.Anchors, URL: p.URL, FinalURL: p.FinalURL}
 				}
 			}
+			if l.Reference && l.TextLine > 0 && l.TextLine != l.Line {
+				k := fileLine{file, l.Line}
+				c.refText[k] = append(c.refText[k], l.TextLine)
+			}
 			c.link(p, from, l, file)
 		}
 	}
 	c.checkExternal(ctx)
+	c.markdownCopies(ctx)
 	// orphans
 	entries := map[string]bool{"/": true}
 	for _, k := range c.opt.EntryKeys {
@@ -352,6 +449,7 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 		return
 	}
 	if c.ignoredHref(href) {
+		c.notFetched(href, NotFetchedIgnoreHrefs)
 		return
 	}
 	if l.Image && strings.TrimSpace(l.Text) == "" && !l.Decorative {
@@ -359,6 +457,9 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 	}
 	t := s.Resolve(from, href)
 	if s.Policy != nil && s.Policy.SkipsLink(linkForms(s, href, t)...) {
+		if t.Kind == crawl.KindExternal {
+			c.notFetched(t.URL, NotFetchedPolicy)
+		}
 		// the project's link checker never checks this link; it still links
 		if t.Page != nil && t.Page.Key != p.Key {
 			c.inbound[t.Page.Key] = true
@@ -413,7 +514,12 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 			c.e.Add("link-malformed", file, l.Line, l.Column, href, fmt.Sprintf("%s is not a valid URL: %s", href, shortErr(err.Error())), "Fix the typo; a stray backslash or space is the usual cause.")
 			return
 		}
-		if c.opt.Offline || c.ignoredURL(t.URL) {
+		switch {
+		case c.opt.Offline:
+			c.notFetched(t.URL, NotFetchedOffline)
+			return
+		case c.ignoredURL(t.URL):
+			c.notFetched(t.URL, NotFetchedIgnored)
 			return
 		}
 		c.external[t.URL] = append(c.external[t.URL], extRef{file, l.Line, l.Column, href, t.Fragment, l.Image, false})
@@ -581,16 +687,19 @@ func (c *checker) checkExternal(ctx context.Context) {
 		if r == nil {
 			continue
 		}
+		c.fetched(u, r)
 		var anchors map[string]bool
+		hidden := "" // why anchors may be missing from the HTML
 		if _, gh := githubRaw(u); gh {
 			if rr := raws[i]; rr != nil && rr.OK() {
 				anchors = githubAnchors(rr.Body)
 			}
 		} else if needBody[u] && r.OK() && strings.Contains(strings.ToLower(r.ContentType), "html") {
-			anchors = parse.HTML(r.Body).Anchors
+			page := parse.HTML(r.Body)
+			anchors, hidden = page.Anchors, page.AnchorsHidden
 		}
 		for _, ref := range c.external[u] {
-			c.classify(u, r, ref, anchors)
+			c.classify(u, r, ref, anchors, hidden)
 		}
 	}
 }
@@ -615,8 +724,16 @@ func checkableFragment(u, f string) bool {
 	return true
 }
 
-func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[string]bool) {
+// classify reports what fetching u found for one link to it. anchors are the
+// ids on the fetched page, and hidden says why some may be added in the
+// browser instead (an anchor script): a missing anchor is then unverified,
+// not broken.
+func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[string]bool, hidden string) {
 	add := func(rule, msg, hint string) {
+		if r.FromCache {
+			// say when a result is not from now, so it isn't taken for one
+			msg += fmt.Sprintf(" (docsbot's cache, fetched %s; --no-cache fetches it again)", r.FetchedAt.UTC().Format("2006-01-02"))
+		}
 		if ref.internal {
 			switch rule {
 			case "link-external-broken":
@@ -630,6 +747,7 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 		}
 		c.e.Add(rule, ref.file, ref.line, ref.col, ref.href, msg, hint)
 	}
+	c.staleCache(u, r, ref)
 	switch {
 	case r.Status == 404 || r.Status == 410:
 		add("link-external-broken", fmt.Sprintf("%s returns %d", u, r.Status), "Update the link to the page's new address, or remove it.")
@@ -656,9 +774,83 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 			add("link-external-redirect", msg, "Update the link to the final URL.")
 		}
 		if anchors != nil && ref.fragment != "" && checkableFragment(u, ref.fragment) && !c.ignoredFragment(ref.fragment) && !hasAnchor(anchors, ref.fragment) {
-			add("link-external-anchor", fmt.Sprintf("%s has no element with id %q", u, ref.fragment), "The section may have been renamed; anchors added by scripts can't be seen.")
+			if hidden != "" {
+				add("link-external-unverified", fmt.Sprintf("%s has no element with id %q in its HTML, but %s", u, ref.fragment, hidden), "Open the link in a browser to check the section is there.")
+			} else {
+				add("link-external-anchor", fmt.Sprintf("%s has no element with id %q", u, ref.fragment), "The section may have been renamed.")
+			}
 		}
 	}
+}
+
+// staleCache reports a link that fails now but that the project's link cache
+// records as passing: the project's link checker reads the cached pass and
+// won't report it until the entry expires.
+func (c *checker) staleCache(u string, r *fetch.Response, ref extRef) {
+	failed := r.Status == 404 || r.Status == 410 || (r.Status == 0 && !r.Timeout())
+	if !failed || c.s.LinkCache == nil {
+		return
+	}
+	e, ok := c.s.LinkCache.Lookup(u)
+	if !ok || !e.Passed() {
+		return
+	}
+	now := fmt.Sprintf("returns %d", r.Status)
+	if r.Status == 0 {
+		now = "could not be reached (" + shortErr(r.Err) + ")"
+	}
+	if r.FromCache {
+		now = strings.Replace(now, "returns", "returned", 1) + " when docsbot fetched it on " + r.FetchedAt.UTC().Format("2006-01-02")
+	} else {
+		now += " live"
+	}
+	cached := fmt.Sprintf("%d", e.Status)
+	if !e.When.IsZero() {
+		cached += " on " + e.When.UTC().Format("2006-01-02")
+	}
+	c.e.Add("link-cache-stale", ref.file, ref.line, ref.col, ref.href,
+		fmt.Sprintf("%s %s, but %s records it as passing (%s)", u, now, c.s.LinkCache.File, cached),
+		fmt.Sprintf("The project's link check reads the cached result, so it won't report this link until the entry expires. Fix the link, then remove its entry from %s.", c.s.LinkCache.File))
+}
+
+// markdownCopies checks the links in the Markdown copies llms.txt lists, on
+// a live site: agents read the copies and follow their links as written.
+func (c *checker) markdownCopies(ctx context.Context) {
+	if c.s.Mode != crawl.Live || c.opt.Client == nil || c.opt.Offline || !c.s.LLMSTxt.Found {
+		return
+	}
+	if _, on := c.e.Policy.Enabled("markdown-copy-link-broken"); !on {
+		return
+	}
+	copies := mdcopy.Copies(c.s.LLMSTxt.Location, c.s.LLMSTxt.Links)
+	if len(copies) == 0 {
+		return
+	}
+	c.mdcopies = mdcopy.Check(ctx, c.opt.Client, copies, LiveRoutes(c.s, copies))
+	for _, l := range c.mdcopies.Broken {
+		style := ""
+		if l.Reference {
+			style = " (reference-style)"
+		}
+		c.e.Add("markdown-copy-link-broken", l.Copy, l.Line, l.Column, l.Href,
+			fmt.Sprintf("%s%s resolves to %s, which returns %d", l.Href, style, l.URL, l.Status),
+			"Agents follow the copy's links as written. Point them at published URLs: a file link the source keeps (page.md) resolves next to the copy, where nothing is published.")
+	}
+}
+
+// LiveRoutes are the URLs a live site publishes: the pages crawled, where
+// they ended up, the sitemap, and the Markdown copies.
+func LiveRoutes(s *crawl.Site, copies []string) mdcopy.Routes {
+	r := mdcopy.Routes{}
+	r.Add(s.Sitemap...)
+	r.Add(copies...)
+	for _, p := range s.Pages {
+		if p.Err == "" {
+			r.Add(p.URL, p.FinalURL)
+			r.Add(p.Aliases...)
+		}
+	}
+	return r
 }
 
 // sameHost reports whether u is on the docs site's own host, ignoring www.

@@ -45,6 +45,9 @@ links:
   #     pages: ['docs/collector/**']
   # relative: url        # resolve ../ from the published page (Hugo serves page.md at page/)
   # skip_pages: ["blog/2019/**"]  # link findings on these pages are info
+  # skip_older_than:              # ...and on these once their front matter date is this old
+  #   - pages: "blog/**"
+  #     days: 365
   # project_policy: true # follow lychee exclude/exclude_path and link_check_exclude_path
 
 check:
@@ -55,6 +58,19 @@ check:
   # schema: frontmatter.schema.json   # JSON Schema (JSON or YAML) for front matter
   # todo_patterns: ['\bTODO\b', '\bTBD\b']
   # entry_pages: [/]     # routes allowed to have no inbound links
+  # renames: renames.yaml  # old component names for deprecated-name (docsbot renames build)
+  # code_validators:       # run only with --validate-examples: they run local commands
+  #   - name: otelcol-contrib
+  #     prepare: collector   # validate a minimal Collector config built from each example
+  #     command: otelcol-contrib validate --config=file:{file}
+  # scope:                 # findings listed apart, as info, so they don't fail the run
+  #   tracked:             # work tracked in another issue
+  #     - pages: [docs/zero-code/obi/**]
+  #       rules: [deprecated-name]
+  #       issue: https://github.com/example/docs/issues/123
+  #   decide:              # findings a maintainer has to decide on
+  #     - pages: [community/end-users/**]
+  #       reason: the page describes a real organisation
 
 audit:
   # structure and findability (docsbot audit)

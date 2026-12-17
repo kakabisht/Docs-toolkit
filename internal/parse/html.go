@@ -2,6 +2,8 @@ package parse
 
 import (
 	"bytes"
+	"path"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -10,6 +12,10 @@ import (
 
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 )
+
+// anchorScript matches scripts that add element ids in the browser:
+// AnchorJS (anchor.min.js) and anchorli.js (semver.org's list items).
+var anchorScript = regexp.MustCompile(`(?i)(^|/)anchor(s|li|js)?([._-][\w.-]*)?\.js(\?|$)`)
 
 // HTML parses an HTML page. Links are taken from the main content region
 // (<main>, <article> or [role=main]) when one exists, so site-wide navigation
@@ -27,6 +33,13 @@ func HTML(src []byte) *model.Page {
 	var mainNode *html.Node
 	var walkAll func(*html.Node)
 	walkAll = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.DataAtom == atom.Script && p.AnchorsHidden == "" {
+			if src := attr(n, "src"); anchorScript.MatchString(src) {
+				p.AnchorsHidden = "the page loads " + path.Base(strings.SplitN(src, "?", 2)[0]) + ", which adds ids in the browser"
+			} else if src == "" && n.FirstChild != nil && strings.Contains(n.FirstChild.Data, "anchors.add(") {
+				p.AnchorsHidden = "the page adds heading ids in the browser (AnchorJS)"
+			}
+		}
 		if n.Type == html.ElementNode {
 			if id := attr(n, "id"); id != "" {
 				p.Anchors[id] = true
@@ -73,6 +86,7 @@ func HTML(src []byte) *model.Page {
 	}
 	slugs := newSlugger(StyleGitHub)
 	section := ""
+	headingIDs := 0
 	var words, chars int
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -95,11 +109,12 @@ func HTML(src []byte) *model.Page {
 				anchor := attr(n, "id")
 				if anchor == "" {
 					// heading anchors are often on a child <a id> or parent <section id>
-					if a := findAttrDesc(n, "id"); a != "" {
-						anchor = a
-					} else {
-						anchor = slugs.slug(txt)
-					}
+					anchor = findAttrDesc(n, "id")
+				}
+				if anchor != "" {
+					headingIDs++
+				} else {
+					anchor = slugs.slug(txt)
 				}
 				p.Anchors[anchor] = true
 				section = anchor
@@ -162,6 +177,10 @@ func HTML(src []byte) *model.Page {
 		}
 	}
 	walk(root)
+	if p.AnchorsHidden == "" && len(p.Headings) > 1 && headingIDs == 0 {
+		// the ids are given in the browser, likely not as GitHub-style slugs
+		p.AnchorsHidden = "none of the page's headings has an id in its HTML"
+	}
 	if mainNode != nil {
 		if body := findAtom(doc, atom.Body); body != nil {
 			collectNav(body, mainNode, p)

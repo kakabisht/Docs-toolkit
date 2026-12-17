@@ -53,6 +53,9 @@ type Response struct {
 	FetchedAt   time.Time `json:"fetched_at"`
 	RetryAfter  string    `json:"-"`
 	Retried     int       `json:"retried,omitempty"`
+	// FromCache is set when the response came from docsbot's own cache
+	// (--cache-ttl), fetched at FetchedAt, not from the network now.
+	FromCache bool `json:"-"`
 }
 
 // Timeout reports whether the request failed by timing out.
@@ -362,6 +365,7 @@ func (c *Client) cacheGet(key string) *Response {
 	if json.Unmarshal(b, &r) != nil || time.Since(r.FetchedAt) > c.opt.CacheTTL {
 		return nil
 	}
+	r.FromCache = true
 	return &r
 }
 

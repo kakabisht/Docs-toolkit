@@ -6,7 +6,8 @@
     "line": 12,
     "message": "Leftover marker \"TODO\"",
     "hint": "Finish or remove it before publishing.",
-    "target": "TODO"
+    "target": "TODO",
+    "excerpt": "TODO: write this section."
   },
   {
     "rule": "heading-skipped-level",
@@ -14,7 +15,8 @@
     "file": "docs/guide/configure.md",
     "line": 14,
     "message": "H5 \"Too deep\" follows H3",
-    "hint": "Make it an H4, or add the missing level."
+    "hint": "Make it an H4, or add the missing level.",
+    "excerpt": "##### Too deep"
   },
   {
     "rule": "heading-empty",
@@ -22,7 +24,8 @@
     "file": "docs/guide/configure.md",
     "line": 18,
     "message": "Heading has no text",
-    "hint": "Remove it or give it a title."
+    "hint": "Remove it or give it a title.",
+    "excerpt": "##"
   },
   {
     "rule": "include-missing",
@@ -30,7 +33,8 @@
     "file": "docs/guide/configure.md",
     "line": 21,
     "message": "Included file \"snippets/missing.md\" does not exist",
-    "target": "snippets/missing.md"
+    "target": "snippets/missing.md",
+    "excerpt": "--8\u003c-- \"snippets/missing.md\""
   },
   {
     "rule": "content-todo-mention",
@@ -39,7 +43,48 @@
     "line": 23,
     "message": "Mentions \"TODO\" in running text: probably about a TODO, not a leftover one",
     "hint": "Check it isn't a marker left in by mistake. If these are noise, turn the rule off in check.rules.",
-    "target": "TODO"
+    "target": "TODO",
+    "excerpt": "The TODO in the upstream tracker covers the rest."
+  },
+  {
+    "rule": "deprecated-name",
+    "severity": "warning",
+    "file": "docs/guide/configure.md",
+    "line": 29,
+    "message": "lumenhttp is the old name of the lumen_http exporter",
+    "hint": "Use lumen_http. The old name is deprecated.",
+    "target": "lumenhttp",
+    "excerpt": "lumenhttp:"
+  },
+  {
+    "rule": "deprecated-name",
+    "severity": "warning",
+    "file": "docs/guide/configure.md",
+    "line": 31,
+    "message": "lumenhttp/backup is the old name of the lumen_http exporter (in commented-out YAML)",
+    "hint": "Use lumen_http/backup. The old name is deprecated.",
+    "target": "lumenhttp/backup",
+    "excerpt": "# lumenhttp/backup:"
+  },
+  {
+    "rule": "deprecated-name",
+    "severity": "warning",
+    "file": "docs/guide/configure.md",
+    "line": 36,
+    "message": "lumenhttp is the old name of the lumen_http exporter (in a pipeline)",
+    "hint": "Use lumen_http. The old name is deprecated.",
+    "target": "lumenhttp",
+    "excerpt": "exporters: [lumenhttp]"
+  },
+  {
+    "rule": "deprecated-name",
+    "severity": "warning",
+    "file": "docs/guide/configure.md",
+    "line": 39,
+    "message": "lumenhttp is the old name of the lumen_http exporter (in text)",
+    "hint": "Use lumen_http. The old name is deprecated.",
+    "target": "lumenhttp",
+    "excerpt": "Older releases call the exporter `lumenhttp`."
   },
   {
     "rule": "tag-alias",
@@ -48,7 +93,8 @@
     "line": 4,
     "message": "Tag \"OTel\" is an alias of \"OpenTelemetry\"",
     "hint": "Use \"OpenTelemetry\".",
-    "target": "OTel"
+    "target": "OTel",
+    "excerpt": "tags: [OTel, tracing, made-up-tag]"
   },
   {
     "rule": "tag-not-in-vocabulary",
@@ -57,7 +103,8 @@
     "line": 4,
     "message": "Tag \"made-up-tag\" is not in the vocabulary",
     "hint": "Use an existing term, or add it to the vocabulary file after review.",
-    "target": "made-up-tag"
+    "target": "made-up-tag",
+    "excerpt": "tags: [OTel, tracing, made-up-tag]"
   },
   {
     "rule": "code-missing-language",
@@ -65,7 +112,8 @@
     "file": "docs/guide/install.md",
     "line": 18,
     "message": "Code block has no language",
-    "hint": "Add one (```bash, ```yaml, ```text) so readers and agents can tell commands from output."
+    "hint": "Add one (```bash, ```yaml, ```text) so readers and agents can tell commands from output.",
+    "excerpt": "```"
   },
   {
     "rule": "link-missing-anchor",
@@ -75,7 +123,8 @@
     "column": 63,
     "message": "No heading or element with id \"no-such-heading\" on this page",
     "hint": "Check the heading text; anchors are generated from it.",
-    "target": "#no-such-heading"
+    "target": "#no-such-heading",
+    "excerpt": "Jump to [requirements](#requirements), [download](#get-it) or [nowhere](#no-such-heading)."
   },
   {
     "rule": "link-missing-anchor",
@@ -85,7 +134,8 @@
     "column": 52,
     "message": "docs/guide/configure.md has no heading or element with id \"optoins\"",
     "hint": "Did you mean #options?",
-    "target": "configure.md#optoins"
+    "target": "configure.md#optoins",
+    "excerpt": "Configure with [options](configure.md#options) and [typo anchor](configure.md#optoins)."
   },
   {
     "rule": "image-missing-alt",
@@ -95,7 +145,8 @@
     "column": 1,
     "message": "Image has no alt text",
     "hint": "Describe what the image shows, for screen readers and agents. For a decorative image, set alt=\"\" in HTML.",
-    "target": "../img/logo.png"
+    "target": "../img/logo.png",
+    "excerpt": "![Logo](../img/logo.png) ![](../img/logo.png) ![Gone](../img/gone.png) ![Case](../img/Logo.png)"
   },
   {
     "rule": "image-missing",
@@ -105,7 +156,8 @@
     "column": 47,
     "message": "Links to an image that does not exist: ../img/gone.png",
     "hint": "Fix the path, or remove the link if the page was deleted.",
-    "target": "../img/gone.png"
+    "target": "../img/gone.png",
+    "excerpt": "![Logo](../img/logo.png) ![](../img/logo.png) ![Gone](../img/gone.png) ![Case](../img/Logo.png)"
   },
   {
     "rule": "image-case-mismatch",
@@ -115,7 +167,8 @@
     "column": 72,
     "message": "../img/Logo.png only matches docs/img/logo.png when case is ignored",
     "hint": "Match the file name's case exactly; Linux servers and CI are case-sensitive.",
-    "target": "../img/Logo.png"
+    "target": "../img/Logo.png",
+    "excerpt": "![Logo](../img/logo.png) ![](../img/logo.png) ![Gone](../img/gone.png) ![Case](../img/Logo.png)"
   },
   {
     "rule": "image-missing",
@@ -125,17 +178,19 @@
     "column": 56,
     "message": "Links to an image that does not exist: ../img/missing.svg",
     "hint": "Fix the path, or remove the link if the page was deleted.",
-    "target": "../img/missing.svg"
+    "target": "../img/missing.svg",
+    "excerpt": "\u003ca href=\"configure.md#advanced-settings\"\u003ehtml link\u003c/a\u003e \u003cimg src=\"../img/missing.svg\" alt=\"html image\"\u003e"
   },
   {
     "rule": "link-missing-anchor",
     "severity": "error",
     "file": "docs/guide/install.md",
-    "line": 29,
-    "column": 17,
+    "line": 31,
+    "column": 8,
     "message": "docs/guide/configure.md has no heading or element with id \"nonexistent\"",
     "hint": "Check the heading text; anchors are generated from it.",
-    "target": "configure.md#nonexistent"
+    "target": "configure.md#nonexistent",
+    "excerpt": "[cfg]: configure.md#nonexistent"
   },
   {
     "rule": "link-redirect",
@@ -145,7 +200,8 @@
     "column": 29,
     "message": "guide/old-install.md is an alias or redirect for /guide/install",
     "hint": "Link to the canonical page to avoid a redirect hop.",
-    "target": "guide/old-install.md"
+    "target": "guide/old-install.md",
+    "excerpt": "See the [API](ref/api.mdx), [old page](guide/old-install.md) and [missing page](guide/nowhere.md)."
   },
   {
     "rule": "link-missing-file",
@@ -155,7 +211,8 @@
     "column": 66,
     "message": "Links to a page or file that does not exist: guide/nowhere.md",
     "hint": "Fix the path, or remove the link if the page was deleted.",
-    "target": "guide/nowhere.md"
+    "target": "guide/nowhere.md",
+    "excerpt": "See the [API](ref/api.mdx), [old page](guide/old-install.md) and [missing page](guide/nowhere.md)."
   },
   {
     "rule": "link-case-mismatch",
@@ -165,7 +222,8 @@
     "column": 7,
     "message": "Guide/Install.md only matches guide/install.md when case is ignored",
     "hint": "Match the file name's case exactly; Linux servers and CI are case-sensitive.",
-    "target": "Guide/Install.md"
+    "target": "Guide/Install.md",
+    "excerpt": "Case: [install](Guide/Install.md). Not in nav: [extra](notinnav/extra.md)."
   },
   {
     "rule": "link-not-in-nav",
@@ -175,7 +233,8 @@
     "column": 48,
     "message": "Links to docs/notinnav/extra.md, which is not in the navigation (mkdocs.yml)",
     "hint": "Add the page to the navigation, or link to a page that is.",
-    "target": "notinnav/extra.md"
+    "target": "notinnav/extra.md",
+    "excerpt": "Case: [install](Guide/Install.md). Not in nav: [extra](notinnav/extra.md)."
   },
   {
     "rule": "link-empty",
@@ -184,7 +243,8 @@
     "line": 9,
     "column": 8,
     "message": "Link has an empty target",
-    "hint": "Add the destination or remove the link."
+    "hint": "Add the destination or remove the link.",
+    "excerpt": "Empty: [nothing]()."
   },
   {
     "rule": "link-malformed",
@@ -194,7 +254,8 @@
     "column": 12,
     "message": "\\https://example.org/plugin is not a valid URL: first path segment in URL cannot contain colon",
     "hint": "Fix the typo; a stray backslash or space is the usual cause.",
-    "target": "\\https://example.org/plugin"
+    "target": "\\https://example.org/plugin",
+    "excerpt": "Malformed: [typo](\\https://example.org/plugin)."
   },
   {
     "rule": "content-todo",
@@ -203,7 +264,8 @@
     "line": 6,
     "message": "Leftover marker \"Lorem ipsum\"",
     "hint": "Finish or remove it before publishing.",
-    "target": "Lorem ipsum"
+    "target": "Lorem ipsum",
+    "excerpt": "Lorem ipsum placeholder."
   },
   {
     "rule": "frontmatter-missing-title",
@@ -211,7 +273,8 @@
     "file": "docs/notitle.md",
     "line": 1,
     "message": "Page has no title",
-    "hint": "Add `title:` to the front matter or an H1."
+    "hint": "Add `title:` to the front matter or an H1.",
+    "excerpt": "Just text, no title, linked from [home](index.md)."
   },
   {
     "rule": "frontmatter-schema",
@@ -219,7 +282,8 @@
     "file": "docs/notitle.md",
     "line": 1,
     "message": "Front matter /: missing properties 'title', 'description'",
-    "target": "title', 'description"
+    "target": "title', 'description",
+    "excerpt": "Just text, no title, linked from [home](index.md)."
   },
   {
     "rule": "page-orphan",
@@ -227,14 +291,16 @@
     "file": "docs/notitle.md",
     "line": 1,
     "message": "No page or navigation entry links to this page",
-    "hint": "Link to it from a related page or add it to the navigation."
+    "hint": "Link to it from a related page or add it to the navigation.",
+    "excerpt": "Just text, no title, linked from [home](index.md)."
   },
   {
     "rule": "frontmatter-invalid",
     "severity": "error",
     "file": "docs/orphan.md",
     "line": 1,
-    "message": "Front matter does not parse: yaml: line 1: did not find expected ',' or ']'"
+    "message": "Front matter does not parse: yaml: line 1: did not find expected ',' or ']'",
+    "excerpt": "---"
   },
   {
     "rule": "page-orphan",
@@ -242,7 +308,8 @@
     "file": "docs/orphan.md",
     "line": 1,
     "message": "No page or navigation entry links to this page",
-    "hint": "Link to it from a related page or add it to the navigation."
+    "hint": "Link to it from a related page or add it to the navigation.",
+    "excerpt": "---"
   },
   {
     "rule": "page-duplicate-slug",
@@ -251,7 +318,8 @@
     "line": 1,
     "message": "Publishes to /ref/duplicate, as does docs/ref/duplicate/index.md",
     "hint": "Rename one file or set a distinct slug in front matter.",
-    "target": "/ref/duplicate"
+    "target": "/ref/duplicate",
+    "excerpt": "---"
   },
   {
     "rule": "title-duplicate",
@@ -259,7 +327,8 @@
     "file": "docs/ref/api.mdx",
     "line": 1,
     "message": "Title \"CLI reference\" is used by 2 pages: this one and docs/ref/cli.md",
-    "hint": "Make titles specific so readers, search and agents can tell the pages apart."
+    "hint": "Make titles specific so readers, search and agents can tell the pages apart.",
+    "excerpt": "---"
   },
   {
     "rule": "include-missing",
@@ -267,7 +336,8 @@
     "file": "docs/ref/api.mdx",
     "line": 6,
     "message": "Included file \"./_shared.mdx\" does not exist",
-    "target": "./_shared.mdx"
+    "target": "./_shared.mdx",
+    "excerpt": "import Shared from './_shared.mdx';"
   },
   {
     "rule": "link-missing-file",
@@ -277,7 +347,8 @@
     "column": 1,
     "message": "Links to a page or file that does not exist: /ref/nope/",
     "hint": "Fix the path, or remove the link if the page was deleted.",
-    "target": "/ref/nope/"
+    "target": "/ref/nope/",
+    "excerpt": "\u003cLink to=\"/ref/cli/\"\u003eCLI\u003c/Link\u003e and \u003cCard href=\"/ref/nope/\"\u003emissing\u003c/Card\u003e."
   },
   {
     "rule": "frontmatter-schema",
@@ -285,7 +356,8 @@
     "file": "docs/ref/cli.md",
     "line": 4,
     "message": "Front matter /audience: value must be one of 'developers', 'operators'",
-    "target": "audience"
+    "target": "audience",
+    "excerpt": "audience: everyone"
   },
   {
     "rule": "heading-multiple-h1",
@@ -293,7 +365,8 @@
     "file": "docs/ref/cli.md",
     "line": 9,
     "message": "Second H1 \"Second H1\"",
-    "hint": "Use one H1 per page; make the others H2."
+    "hint": "Use one H1 per page; make the others H2.",
+    "excerpt": "# Second H1"
   },
   {
     "rule": "page-duplicate-slug",
@@ -302,7 +375,8 @@
     "line": 1,
     "message": "Publishes to /ref/duplicate, as does docs/ref/Duplicate.md",
     "hint": "Rename one file or set a distinct slug in front matter.",
-    "target": "/ref/duplicate"
+    "target": "/ref/duplicate",
+    "excerpt": "---"
   },
   {
     "rule": "page-orphan",
@@ -310,7 +384,8 @@
     "file": "docs/ref/duplicate/index.md",
     "line": 1,
     "message": "No page or navigation entry links to this page",
-    "hint": "Link to it from a related page or add it to the navigation."
+    "hint": "Link to it from a related page or add it to the navigation.",
+    "excerpt": "---"
   },
   {
     "rule": "nav-missing-target",
@@ -319,7 +394,8 @@
     "line": 7,
     "message": "Navigation entry \"Removed page\" points to guide/removed.md, which does not exist",
     "hint": "Fix the path or remove the entry.",
-    "target": "guide/removed.md"
+    "target": "guide/removed.md",
+    "excerpt": "- Removed page: guide/removed.md"
   },
   {
     "rule": "link-missing-file",
@@ -329,6 +405,7 @@
     "column": 18,
     "message": "Links to a page or file that does not exist: ../guide/gone.md",
     "hint": "Fix the path, or remove the link if the page was deleted.",
-    "target": "../guide/gone.md"
+    "target": "../guide/gone.md",
+    "excerpt": "A snippet with a [broken link](../guide/gone.md)."
   }
 ]

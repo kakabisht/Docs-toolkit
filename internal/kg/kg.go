@@ -29,13 +29,17 @@ const (
 
 // Entity kinds (Node.Kind for entities).
 const (
-	KCommand  = "command"
-	KFlag     = "flag"
-	KConfig   = "config-key"
-	KAPI      = "api-endpoint"
-	KError    = "error-message"
-	KGlossary = "glossary-term"
-	KTerm     = "term" // from the vocabulary file, or a defined term
+	KCommand = "command"
+	KFlag    = "flag"
+	KConfig  = "config-key"
+	// KComponent is an OpenTelemetry Collector component, named "<type> <kind>"
+	// ("otlp exporter"): defined under a config section or referenced in a
+	// pipeline.
+	KComponent = "component"
+	KAPI       = "api-endpoint"
+	KError     = "error-message"
+	KGlossary  = "glossary-term"
+	KTerm      = "term" // from the vocabulary file, or a defined term
 )
 
 // Edge types.

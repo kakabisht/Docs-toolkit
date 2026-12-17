@@ -226,19 +226,32 @@ func repoTools(cfg config.Config, source string, network bool) (*mcpctx.RepoTool
 	}
 	return &mcpctx.RepoTools{
 		Network: network,
-		Check: func(ctx context.Context, run mcpctx.CheckRun) ([]finding.Finding, error) {
+		Check: func(ctx context.Context, run mcpctx.CheckRun) ([]finding.Finding, *finding.Run, error) {
 			s, err := load(false)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			o := copt
 			o.Offline = !(network && run.External)
 			if run.Base != "" {
 				if o.Filter, err = crawl.ChangedFiles(s.Root, run.Base); err != nil {
-					return nil, fmt.Errorf("git diff against %s failed: %w", run.Base, err)
+					return nil, nil, fmt.Errorf("git diff against %s failed: %w", run.Base, err)
 				}
 			}
-			return check.Run(ctx, s, o), nil
+			var st check.Stats
+			o.Stats = &st
+			fs := check.Run(ctx, s, o)
+			sum := runSummary(s, &st)
+			sum.URLs = nil
+			// the command that gives the same results from a terminal
+			sum.Command = "docsbot check " + source
+			if o.Offline {
+				sum.Command += " --offline"
+			}
+			if run.Base != "" {
+				sum.Command += " --changed-only --base " + run.Base
+			}
+			return fs, sum, nil
 		},
 		AgentReady: func(ctx context.Context, afdocs bool, sample int) (*readiness.Report, error) {
 			c := cfg
