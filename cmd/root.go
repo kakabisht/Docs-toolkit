@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +24,26 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X github.com/kakabisht/Docs-toolkit/cmd.Version=..."
+// (release builds). A build from go install has no -ldflags, so it takes the
+// module version Go records in the binary.
 var Version = "dev"
+
+func init() {
+	info, _ := debug.ReadBuildInfo()
+	Version = buildVersion(Version, info)
+}
+
+// buildVersion is the version set with -ldflags, or else the main module's
+// version from the build info, without its "v" so it reads as releases do.
+func buildVersion(ldflags string, info *debug.BuildInfo) string {
+	if ldflags != "dev" || info == nil {
+		return ldflags
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return strings.TrimPrefix(v, "v")
+	}
+	return ldflags
+}
 
 // Exit codes.
 const (

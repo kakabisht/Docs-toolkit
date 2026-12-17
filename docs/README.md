@@ -38,7 +38,7 @@ anywhere you have not configured.
 
 ## Background
 
-- [Changelog](improvements.md): what changed in v0.5.0, since v0.4.0, and in earlier releases
+- [Changelog](improvements.md): what changed in each release, from v0.5.1 back to v0.4.0
 - [Design decisions](decisions.md): what was decided and why
 - [Contributing](https://github.com/kakabisht/Docs-toolkit/blob/main/CONTRIBUTING.md): how to report a bug, propose a change or send a pull
   request
