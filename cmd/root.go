@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kakabisht/Docs-toolkit/internal/check"
 	"github.com/kakabisht/Docs-toolkit/internal/config"
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
 	"github.com/kakabisht/Docs-toolkit/internal/fetch"
@@ -203,6 +204,19 @@ func loadConfig(sources ...string) (config.Config, error) {
 			return cfg, fmt.Errorf("config: links.skip_older_than[%d]: give pages (a glob such as blog/**) and days (more than 0)", i)
 		}
 	}
+	for i, r := range cfg.Links.Redirects {
+		if f := strings.Fields(r); len(f) < 2 || !strings.HasPrefix(f[0], "/") {
+			return cfg, fmt.Errorf("config: links.redirects[%d]: %q is not a rule such as \"/docs/latest/* /docs/2.23/:splat 302\"", i, r)
+		}
+	}
+	if len(cfg.Versions.Current) > 0 && len(cfg.Versions.Folders) == 0 {
+		return cfg, fmt.Errorf("config: versions.current needs versions.folders, the folders that hold one version each (such as docs/v2/*)")
+	}
+	for i, p := range cfg.Versions.Latest {
+		if _, err := check.NewRelease(p.Name, p.Version, p.Oldest); err != nil {
+			return cfg, fmt.Errorf("config: versions.latest[%d]: %w", i, err)
+		}
+	}
 	return cfg, nil
 }
 
@@ -215,12 +229,20 @@ func newClient(cfg config.Config) *fetch.Client {
 		Concurrency:  cfg.Concurrency,
 		Delay:        cfg.Delay,
 		Timeout:      cfg.Timeout,
-		UserAgent:    cfg.UserAgent,
+		UserAgent:    userAgent(cfg),
 		CacheDir:     cacheDir,
 		CacheTTL:     cfg.CacheTTL,
 		MaxRedirects: cfg.Links.MaxRedirects,
 		PerHost:      cfg.Links.ExternalPerHost,
 	})
+}
+
+// userAgent is the configured User-Agent, or docsbot's own with its version.
+func userAgent(cfg config.Config) string {
+	if cfg.UserAgent != "" {
+		return cfg.UserAgent
+	}
+	return "docsbot/" + Version + " (+docs link checker)"
 }
 
 func isURL(s string) bool {
@@ -289,6 +311,9 @@ func localOptions(cfg config.Config) crawl.LocalOptions {
 		Rewrites: rw, IncludeDirs: cfg.IncludeDirs, IncludeShortcodes: cfg.IncludeShortcodes, SkipPages: cfg.Links.SkipPages,
 		RelativeURL:     cfg.Links.Relative == "url",
 		NoProjectPolicy: !cfg.UseProjectPolicy(),
+		Versions:        crawl.NewVersions(cfg.Versions.Folders, cfg.Versions.Current),
+		Redirects:       cfg.Links.Redirects,
+		LinkCacheFile:   cfg.Links.CacheFile,
 	}
 }
 

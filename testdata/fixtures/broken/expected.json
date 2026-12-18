@@ -1,5 +1,15 @@
 [
   {
+    "rule": "path-missing",
+    "severity": "warning",
+    "file": "CONTRIBUTING.md",
+    "line": 3,
+    "message": "Names snippets/intro.md, which does not exist in the repository",
+    "hint": "Update the path to where the file or folder is now, or remove it.",
+    "target": "snippets/intro.md",
+    "excerpt": "Shared text lives in `snippets/shared.md`. The old `snippets/intro.md` was merged into it."
+  },
+  {
     "rule": "content-todo",
     "severity": "warning",
     "file": "docs/guide/configure.md",
@@ -367,6 +377,16 @@
     "message": "Second H1 \"Second H1\"",
     "hint": "Use one H1 per page; make the others H2.",
     "excerpt": "# Second H1"
+  },
+  {
+    "rule": "version-outdated",
+    "severity": "warning",
+    "file": "docs/ref/cli.md",
+    "line": 13,
+    "message": "lumen 1.4.0 is older than the oldest version examples should use (3.0.0); the latest release is 3.2.0",
+    "hint": "Update the example to a current release, or say why it needs this one.",
+    "target": "1.4.0",
+    "excerpt": "Install an old release with `curl -LO https://downloads.example.com/lumen-1.4.0-linux-amd64.tar.gz`."
   },
   {
     "rule": "page-duplicate-slug",

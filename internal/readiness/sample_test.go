@@ -135,3 +135,38 @@ func TestReconcileDropsContradictedDiagnostic(t *testing.T) {
 		t.Errorf("dropped a diagnostic the check agrees with: %v", notes)
 	}
 }
+
+// Agents are pointed at the pages search engines index: the sample leaves
+// out pages marked noindex and pages of versions readers don't use now.
+func TestSampleLeavesOutNoIndexAndOldVersions(t *testing.T) {
+	s := site(map[string]int{"docs": 40})
+	for i, p := range s.Pages {
+		if i%2 == 1 {
+			p.NoIndex = true
+		}
+	}
+	sm := SamplePages(s, 0, 2000)
+	if sm.Discovered != 21 || sm.Size != 21 {
+		t.Errorf("noindex pages sampled: discovered %d, size %d, want 21", sm.Discovered, sm.Size)
+	}
+	if len(sm.Warnings) == 0 || !strings.Contains(strings.Join(sm.Warnings, " "), "20 pages") {
+		t.Errorf("no warning says pages were left out: %v", sm.Warnings)
+	}
+
+	local := &crawl.Site{Mode: crawl.Local, Versions: crawl.NewVersions([]string{"docs/v2/*"}, []string{"2.23"})}
+	for _, v := range []string{"2.22", "2.23"} {
+		for i := 0; i < 5; i++ {
+			k := fmt.Sprintf("/docs/%s/p%d", v, i)
+			local.Pages = append(local.Pages, &model.Page{Key: k, Path: fmt.Sprintf("docs/v2/%s/p%d.md", v, i), Source: "local"})
+		}
+	}
+	sm = SamplePages(local, 0, 2000)
+	for _, u := range sm.URLs {
+		if strings.Contains(u, "2.22") {
+			t.Errorf("a page of an old version is sampled: %s", u)
+		}
+	}
+	if sm.Size != 5 {
+		t.Errorf("sample size %d, want the 5 pages of 2.23", sm.Size)
+	}
+}

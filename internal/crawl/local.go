@@ -57,6 +57,16 @@ type LocalOptions struct {
 	// NoProjectPolicy ignores the project's own link-check configuration
 	// (lychee, link_check_exclude_path).
 	NoProjectPolicy bool
+	// Versions says where the site keeps a copy of its docs per version, and
+	// which versions readers use now (the versions setting).
+	Versions *Versions
+	// Redirects are redirect rules in the _redirects format that the site
+	// serves but no file holds, such as rules a template generates
+	// (links.redirects).
+	Redirects []string
+	// LinkCacheFile is the project's link checker cache, relative to the
+	// repository root, when it isn't at a usual path (links.cache_file).
+	LinkCacheFile string
 }
 
 var skipDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".next": true, ".docusaurus": true, "build": true, "dist": true, "public": true, "resources": true, "_site": true, "site": true}
@@ -79,7 +89,7 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		only = root
 		root = findRepoRoot(filepath.Dir(root))
 	}
-	s := &Site{Mode: Local, Source: root, Root: root, files: map[string]string{}, Duplicates: map[string][]string{}}
+	s := &Site{Mode: Local, Source: root, Root: root, files: map[string]string{}, dirs: map[string]string{}, Duplicates: map[string][]string{}}
 	if opt.BaseURL != "" {
 		if s.Base, err = url.Parse(opt.BaseURL); err != nil {
 			return nil, fmt.Errorf("base_url: %w", err)
@@ -158,6 +168,9 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 			if p != root && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) && !isUnder(rel, s.Content) && !isStatic(rel, s.Static) {
 				return filepath.SkipDir
 			}
+			if p != root {
+				s.dirs[strings.ToLower(rel)] = rel
+			}
 			return nil
 		}
 		s.files[strings.ToLower(rel)] = rel
@@ -197,10 +210,8 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		if !pageExts[ext] || rel == "SUMMARY.md" { // mdBook/GitBook navigation, not a page
 			return nil
 		}
-		if !keep(rel, opt.Include, opt.Exclude) {
-			return nil
-		}
-		if opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages {
+		excluded := !keep(rel, opt.Include, opt.Exclude)
+		if !excluded && opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages {
 			return filepath.SkipAll
 		}
 		b, ok := opt.Overlay[p]
@@ -209,7 +220,16 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 				return nil
 			}
 		}
+		if excluded {
+			// not checked, but still published: links to it are not broken
+			s.addTarget(b, ext, rel, path.Join(s.Content, rel), "excluded from this run (include or exclude)", mounts, opt.Routes)
+			return nil
+		}
 		pg, fm := s.parseFile(b, ext)
+		if why := s.unrendered(fm); why != "" {
+			s.addTarget(b, ext, rel, path.Join(s.Content, rel), why, mounts, opt.Routes)
+			return nil
+		}
 		pg.Path = rel
 		pg.RepoPath = path.Join(s.Content, rel)
 		pg.Source = "local"
@@ -252,10 +272,69 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		s.docsyLists()
 	}
 	s.LLMSTxt = s.localLLMSTxt()
+	s.Versions = opt.Versions
+	if n := s.versionNote(); n != "" {
+		s.Notes = append(s.Notes, n)
+	}
 	s.loadNav(opt.NavFile)
-	s.loadRedirects()
+	s.loadRedirects(opt.Redirects)
 	s.loadPolicy(opt, !opt.NoProjectPolicy)
 	return s, nil
+}
+
+// addTarget records a page that is published but not checked: one the run
+// excludes, or one the generator doesn't write. Only its front matter is
+// read, for its route and aliases, so a link to it resolves without the cost
+// of parsing it.
+func (s *Site) addTarget(b []byte, ext, rel, repoPath, why string, mounts []contentMount, routes map[string]string) {
+	var fm parse.FrontMatter
+	if ext != ".html" && ext != ".htm" {
+		fm, _, _ = parse.SplitFrontMatter(b)
+	}
+	pg := &model.Page{Path: rel, RepoPath: repoPath, Source: "local", Title: fm.Title, Aliases: fm.Aliases, Draft: fm.Draft, NotChecked: why}
+	pg.Key = localRoute(rel, fm, s.Generator)
+	if fm.URL == "" && len(mounts) > 0 {
+		rs, ok := mountRoutes(rel, pg.Key, mounts)
+		if !ok {
+			return // no mount publishes this file
+		}
+		pg.Key = rs[0]
+		pg.Aliases = append(pg.Aliases, rs[1:]...)
+	}
+	if fm.URL == "" {
+		pg.Key = applyRoutes(pg.Key, routes)
+	}
+	if s.Base != nil {
+		u := *s.Base
+		u.Path = strings.TrimSuffix(s.Base.Path, "/") + pg.Key
+		pg.URL = u.String()
+	}
+	s.targets = append(s.targets, pg)
+}
+
+// unrendered says why Hugo writes no page for a file with this front matter
+// (build.render never or link, or the older _build.render false), or "".
+func (s *Site) unrendered(fm parse.FrontMatter) string {
+	if s.Generator != "hugo" {
+		return ""
+	}
+	for _, key := range []string{"build", "_build"} {
+		b, ok := fm.Raw[key].(map[string]any)
+		if !ok {
+			continue
+		}
+		switch v := b["render"].(type) {
+		case bool:
+			if !v {
+				return fmt.Sprintf("Hugo doesn't write it (%s.render: false)", key)
+			}
+		case string:
+			if r := strings.ToLower(strings.TrimSpace(v)); r == "never" || r == "link" || r == "false" {
+				return fmt.Sprintf("Hugo doesn't write it (%s.render: %s)", key, r)
+			}
+		}
+	}
+	return ""
 }
 
 // addPage sets a local page's URL, pulls in its includes and adds it.
@@ -293,7 +372,8 @@ func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAb
 		s.routeMounts = append(s.routeMounts, routeMount{route: "/" + t, src: m.Source})
 		add := func(file, rel, repoPath string) {
 			ext := strings.ToLower(path.Ext(file))
-			if !pageExts[ext] || !keep(rel, opt.Include, opt.Exclude) || (opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages) {
+			excluded := !keep(rel, opt.Include, opt.Exclude)
+			if !pageExts[ext] || (!excluded && opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages) {
 				return
 			}
 			b, ok := opt.Overlay[file]
@@ -302,7 +382,15 @@ func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAb
 					return
 				}
 			}
+			if excluded {
+				s.addTarget(b, ext, rel, repoPath, "excluded from this run (include or exclude)", nil, opt.Routes)
+				return
+			}
 			pg, fm := s.parseFile(b, ext)
+			if why := s.unrendered(fm); why != "" {
+				s.addTarget(b, ext, rel, repoPath, why, nil, opt.Routes)
+				return
+			}
 			pg.Path, pg.RepoPath, pg.Source = rel, repoPath, "local"
 			pg.Key = localRoute(rel, fm, s.Generator)
 			if fm.URL == "" {
@@ -587,26 +675,39 @@ func keep(rel string, include, exclude []string) bool {
 	return true
 }
 
-// Match supports path.Match globs plus "**/" prefixes and "/**" suffixes.
+// Match reports whether rel matches glob, one path segment at a time: a
+// segment of "**" matches any number of folders (none included), and any
+// other segment is a path.Match pattern, so * stays within one folder.
+// "docs/v2/2.*/**" matches every page under each docs/v2/2.x folder.
 func Match(glob, rel string) bool {
-	if strings.HasSuffix(glob, "/**") {
-		prefix := strings.TrimSuffix(glob, "/**")
-		if !strings.ContainsAny(prefix, "*?[") {
-			return rel == prefix || strings.HasPrefix(rel, prefix+"/")
-		}
-	}
-	if strings.HasPrefix(glob, "**/") {
-		g := strings.TrimPrefix(glob, "**/")
-		parts := strings.Split(rel, "/")
-		for i := range parts {
-			if Match(g, strings.Join(parts[i:], "/")) {
-				return true
+	return matchSegs(strings.Split(glob, "/"), strings.Split(rel, "/"))
+}
+
+func matchSegs(glob, rel []string) bool {
+	for len(glob) > 0 {
+		if glob[0] == "**" {
+			for len(glob) > 1 && glob[1] == "**" {
+				glob = glob[1:]
 			}
+			if len(glob) == 1 {
+				return true // a trailing ** matches the folder itself and everything below
+			}
+			for i := 0; i <= len(rel); i++ {
+				if matchSegs(glob[1:], rel[i:]) {
+					return true
+				}
+			}
+			return false
 		}
-		return false
+		if len(rel) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(glob[0], rel[0]); !ok {
+			return false
+		}
+		glob, rel = glob[1:], rel[1:]
 	}
-	ok, _ := path.Match(glob, rel)
-	return ok
+	return len(rel) == 0
 }
 
 func (s *Site) localLLMSTxt() model.LLMSTxt {

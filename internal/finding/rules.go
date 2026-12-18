@@ -39,12 +39,15 @@ func init() {
 	reg("link-empty", Links, Warning, "Link has an empty target")
 	reg("link-malformed", Links, Error, "Link target is not a valid URL (often a stray backslash or space)")
 	reg("page-orphan", Links, Warning, "No page or navigation entry links to this page")
+	reg("sitemap-noindex", Metadata, Warning, "The sitemap lists pages that are marked noindex, so it asks search engines to index pages that ask not to be (live runs)")
+	reg("path-missing", Links, Warning, "A repository file such as CONTRIBUTING.md names a path, in inline code, that does not exist in the repository")
 	reg("nav-missing-target", Links, Error, "Navigation entry points to a page that does not exist")
 	reg("page-duplicate-slug", Links, Error, "Two files publish to the same URL")
 	// external links
 	reg("link-external-broken", Links, Error, "External URL returns 404 or 410")
 	reg("link-external-server-error", Links, Warning, "External URL returns a server error (5xx) after a retry")
 	reg("link-external-redirect", Links, Info, "External URL permanently redirects; update the link")
+	reg("link-external-lost", Links, Warning, "A link to a specific page redirects to a home page or section index: the page was probably removed")
 	reg("link-external-timeout", Links, Warning, "External URL timed out or could not be reached")
 	reg("link-external-unverified", Links, Info, "External site refused an automated check (401, 403 or 429); verify by hand")
 	reg("link-external-anchor", Links, Warning, "External page exists but the #anchor was not found on it")
@@ -71,6 +74,7 @@ func init() {
 	reg("tag-alias", Metadata, Warning, "Tag is an alias; use the preferred term")
 	// examples
 	reg("deprecated-name", Examples, Warning, "An example or inline code uses a component's old name (from the rename map)")
+	reg("version-outdated", Examples, Warning, "An example downloads or runs a release older than the oldest one examples should use (versions.latest)")
 	reg("code-example-invalid", Examples, Warning, "A code example fails the validator configured for its language (check.code_validators, with --validate-examples)")
 	// drafts
 	reg("draft-unverified-claims", Drafts, Error, "Draft marked ready still has unverified claims")

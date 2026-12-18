@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	_ "modernc.org/sqlite" // pure Go driver, no cgo
 )
@@ -26,8 +27,11 @@ CREATE INDEX edges_dst ON edges(dst);
 CREATE INDEX edges_type ON edges(type);
 `
 
-// Save writes the graph to a fresh SQLite file at path.
+// Save writes the graph to a fresh SQLite file at path, creating its folder.
 func (g *Graph) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
 	os.Remove(tmp)
 	db, err := sql.Open("sqlite", tmp)

@@ -129,11 +129,15 @@ func newRedirect(from, to string, status int, source string) (redirect, bool) {
 	return redirect{from: routeSegments(from), to: to, status: status, source: source}, true
 }
 
-// loadRedirects reads Netlify's _redirects files (from the static folders,
-// the content root and the repository root), netlify.toml and the redirects
-// front matter key, which sites such as opentelemetry.io turn into
-// _redirects at build time: a list of {from, to}, relative to the page.
-func (s *Site) loadRedirects() {
+// loadRedirects reads the rules of the links.redirects setting first, then
+// Netlify's _redirects files (from the static folders, the content root and
+// the repository root), netlify.toml and the redirects front matter key,
+// which sites such as opentelemetry.io turn into _redirects at build time: a
+// list of {from, to}, relative to the page.
+func (s *Site) loadRedirects(configured []string) {
+	if len(configured) > 0 {
+		s.readRedirectsFile([]byte(strings.Join(configured, "\n")), "links.redirects")
+	}
 	seen := map[string]bool{}
 	for _, d := range append(append([]string{"."}, s.Static...), s.Content) {
 		rel := path.Join(d, "_redirects")

@@ -44,7 +44,7 @@ Durations use Go syntax: `100ms`, `20s`, `5m`, `6h`.
 | `concurrency` | int | `8` | maximum concurrent HTTP requests. Flag: `--concurrency` |
 | `delay` | duration | `100ms` | minimum gap between requests to one host. Flag: `--delay` |
 | `timeout` | duration | `20s` | per-request timeout. Flag: `--timeout` |
-| `user_agent` | string | `docsbot/0.1 (+docs link checker)` | User-Agent header for HTTP requests |
+| `user_agent` | string | `docsbot/<version> (+docs link checker)` | User-Agent header for HTTP requests. The default names the version you run |
 | `cache_dir` | string | `<user cache dir>/docsbot` | HTTP cache folder |
 | `cache_ttl` | duration | `6h` | how long cached responses are reused. Flag: `--no-cache` turns the cache off |
 
@@ -67,6 +67,8 @@ Settings for link checking, used by `check`, `links` and wherever links are reso
 | `links.skip_pages` | list | | globs of pages, relative to the content root, whose links the project doesn't maintain. Their link findings are reported as `info` |
 | `links.skip_older_than` | list | | pages whose link findings are reported as `info` once their front matter `date` is older than an age: entries of `pages` (a glob, as in `skip_pages`) and `days`. See below |
 | `links.project_policy` | bool | `true` | follow the project's own link-check configuration. See below |
+| `links.redirects` | list | | redirect rules the site serves that docsbot can't read from a file, such as rules a template writes, in the `_redirects` format: `/docs/latest/* /docs/2.23/:splat 302`. Links they match are `link-redirect`, not `link-missing-file` |
+| `links.cache_file` | string | | the project's link-check cache, relative to the repository root, for `link-cache-stale`, when it isn't at a usual path. lychee's caches and htmltest's `refcache.json` are found on their own |
 
 **`links.rewrite`.** Each entry has a `match` regex, a `replace` string (`${1}` for a group)
 and optional `pages` globs, relative to the content root, that it applies to. With no
@@ -105,11 +107,14 @@ resolve from the file's folder.
 
 **`links.project_policy`.** docsbot reads the project's own link-check settings:
 
-- `exclude` in `lychee.toml`, `.lychee.toml` or `lychee.base.toml`: links that match are not
-  checked.
-- `exclude_path` in the same files, and `link_check_exclude_path` front matter (as on
+- `exclude` in `lychee.toml`, `.lychee.toml` or `lychee.base.toml`, and `IgnoreURLs` in
+  `.htmltest.yml`: links that match are not checked.
+- `exclude_path` in the lychee files, `IgnoreDirs` in `.htmltest.yml` (matched against the
+  page's published path), and `link_check_exclude_path` front matter (as on
   opentelemetry.io): link findings on the pages they match are reported as `info`, and the
   message names the setting.
+- htmltest's cache, `refcache.json` (in `tmp/.htmltest/`, `data/` or `static/`), is read for
+  `link-cache-stale` when the repository has an htmltest config.
 
 `false` turns both off.
 
@@ -153,6 +158,7 @@ findings are `info`. Text from includes doesn't count as duplication in `audit` 
 | `check.entry_pages` | list | | page routes allowed to have no inbound links, for example `[/]` |
 | `check.renames` | string | | rename map file (old and new component names by kind) for the `deprecated-name` rule, relative to the config file. Build it with `docsbot renames build`. Flag: `--renames` |
 | `check.code_validators` | list | | commands that validate code examples, for the `code-example-invalid` rule. They run only with `--validate-examples`. See below |
+| `check.repo_docs` | list | `[README.md, CONTRIBUTING.md, AGENTS.md]` | files at the repository root that describe the repository. On a run of the whole repository, their links within the repository are checked as GitHub shows them, and the paths they name in inline code must exist (`path-missing`). Their external links aren't fetched. A file that is also a page of the site is checked as a page. `[]` turns this off |
 | `check.scope` | map | | findings that are out of scope: `tracked` (the work is tracked in another issue) and `decide` (a maintainer has to decide). They are reported as `info`, in lists of their own. See below |
 
 ```yaml
@@ -266,6 +272,46 @@ check:
 
 Findings on pages the project's own link checker skips (see `links.project_policy`) are out
 of scope by the same rule.
+
+## versions
+
+For a site that keeps a copy of its docs for each version, such as `docs/v2/2.23/` and
+`docs/v2/2.22/`.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `versions.folders` | list | | globs, relative to the content root, of the folders that each hold one version: `[docs/v1/*, docs/v2/*]`. A version is named after its folder |
+| `versions.current` | list | every version | the versions readers use now, by folder name: `[_dev, "2.23"]`. Needs `folders` |
+| `versions.latest` | list | | the latest release of each product the examples install or run, for `version-outdated`: entries of `name`, `version` and `oldest` |
+
+With `folders`:
+
+- a finding that repeats in several versions (the same rule, target and message, with the
+  version taken out) is reported once, in a current version, or the newest one if none is
+  current, and the message lists the others;
+- a finding only in versions that aren't current is `info`, out of scope, and the message
+  names the version;
+- pages titled the same in different versions aren't `title-duplicate`;
+- `audit`, `graph` and `agent-ready check` leave out the versions that aren't current.
+
+A name in `current` that no folder has is reported in the run summary. Quote version
+numbers, so that YAML reads `"2.20"` as text, not as the number 2.2.
+
+**`versions.latest`.** `name` is the product as it is written next to a version number:
+`lumen` matches `lumen-1.4.0`, `lumen:1.4.0`, `lumen v1.4.0` and
+`lumen/releases/download/v1.4.0`. `version` is the latest release, and `oldest` the oldest
+one examples should use; the default is the first release of the latest one's major version
+(`3.0.0`), or the latest release itself for `0.x`. Older versions in code blocks, inline
+code and links are reported, except in versions of the docs that aren't current.
+
+```yaml
+versions:
+  folders: [docs/v1/*, docs/v2/*]
+  current: [_dev, "2.23"]
+  latest:
+    - name: lumen
+      version: 3.2.0
+```
 
 ## audit
 

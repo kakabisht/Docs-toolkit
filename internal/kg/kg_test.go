@@ -132,7 +132,8 @@ func TestStatsAndExplain(t *testing.T) {
 
 func TestStoreRoundTrip(t *testing.T) {
 	g := buildFixture(t)
-	db := filepath.Join(t.TempDir(), "g.db")
+	// the folder doesn't exist yet, as out/ in a fresh clone
+	db := filepath.Join(t.TempDir(), "out", "g.db")
 	if err := g.Save(db); err != nil {
 		t.Fatal(err)
 	}

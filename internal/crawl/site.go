@@ -35,6 +35,8 @@ type Site struct {
 	Pages     []*model.Page
 	LLMSTxt   model.LLMSTxt
 	Sitemap   []string // page URLs listed in the sitemap (live mode)
+	// SitemapFrom is the sitemap file that lists each of Sitemap's URLs.
+	SitemapFrom map[string]string
 	// Skipped are URLs that answered with something other than a page (JSON,
 	// XML, PDF, images), each with its content type (live mode).
 	Skipped []string
@@ -43,6 +45,7 @@ type Site struct {
 	byPath  map[string]*model.Page
 	aliases map[string]*model.Page
 	files   map[string]string // local: every file under the repo, lowercased path -> actual path, relative to Root
+	dirs    map[string]string // local: every folder under the repo, the same way
 
 	// Duplicates lists route keys that more than one file publishes to (local mode).
 	Duplicates map[string][]string
@@ -57,6 +60,9 @@ type Site struct {
 	Notes []string
 	// Policy is the project's own link-check policy, when it has one (local mode).
 	Policy *LinkPolicy
+	// Versions says where the site keeps a copy of its docs per version and
+	// which versions readers use now (local mode, the versions setting).
+	Versions *Versions
 	// LinkCache is the project's link checker cache, when it has one (local
 	// mode): live failures of links it records as passing are reported.
 	LinkCache *LinkCache
@@ -69,9 +75,12 @@ type Site struct {
 	unbuilt      []string     // routes of Hugo mounts whose folder a build step creates
 	defaultLang  string       // Hugo: the default content language, when its pages are served under /<lang>
 	redirects    []redirect
-	rewrites     []Rewrite
-	includeDirs  []string
-	relativeURL  bool // relative links resolve from the published page first
+	// targets are pages that are published but not checked (excluded from
+	// the run, or not written by the generator): links to them resolve.
+	targets     []*model.Page
+	rewrites    []Rewrite
+	includeDirs []string
+	relativeURL bool // relative links resolve from the published page first
 }
 
 // Rewrite changes a link before it is resolved, the way a site's link render
@@ -116,7 +125,26 @@ func (s *Site) index() {
 			s.aliases[s.AliasKey(p, a)] = p
 		}
 	}
+	// pages that aren't checked are still link targets, where no checked
+	// page already takes the route
+	for _, p := range s.targets {
+		if s.byKey[p.Key] == nil {
+			s.byKey[p.Key] = p
+		}
+		if lp := strings.ToLower(p.Path); p.Path != "" && s.byPath[lp] == nil {
+			s.byPath[lp] = p
+		}
+		for _, a := range p.Aliases {
+			if k := s.AliasKey(p, a); s.aliases[k] == nil {
+				s.aliases[k] = p
+			}
+		}
+	}
 }
+
+// Targets are the pages that are published but not checked: excluded from
+// the run, or not written by the generator.
+func (s *Site) Targets() []*model.Page { return s.targets }
 
 // Page returns the page with the given key.
 func (s *Site) Page(key string) *model.Page { return s.byKey[key] }
@@ -485,6 +513,26 @@ func (s *Site) FileExists(rel string) (string, bool) {
 	return a, ok
 }
 
+// DirExists reports whether rel (relative to the repository root) is a
+// folder of the repository, and its actual case.
+func (s *Site) DirExists(rel string) (string, bool) {
+	a, ok := s.dirs[strings.ToLower(path.Clean(rel))]
+	return a, ok
+}
+
+// FilesNamed returns the repository files with this base name.
+func (s *Site) FilesNamed(name string) []string {
+	var out []string
+	name = strings.ToLower(name)
+	for k, v := range s.files {
+		if path.Base(k) == name {
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 var mdExts = []string{".md", ".mdx", ".markdown", ".adoc", ".html", ".htm"}
 
 // pageByFile finds the page for a source path (relative to the content
@@ -658,12 +706,14 @@ func (s *Site) Find(ref string) *model.Page {
 }
 
 // Published is the site without its draft pages, which generators don't
-// publish: the view the audit and the knowledge graph measure. Links still
-// resolve to drafts, so a link to one can be told apart from a broken link.
+// publish, and without the versions readers don't use now (the versions
+// setting): the view the audit and the knowledge graph measure. Links still
+// resolve to those pages, so a link to one can be told apart from a broken
+// link.
 func (s *Site) Published() *Site {
 	n := 0
 	for _, p := range s.Pages {
-		if p.Draft {
+		if p.Draft || s.OldVersion(p) {
 			n++
 		}
 	}
@@ -673,7 +723,7 @@ func (s *Site) Published() *Site {
 	v := *s
 	v.Pages = make([]*model.Page, 0, len(s.Pages)-n)
 	for _, p := range s.Pages {
-		if !p.Draft {
+		if !p.Draft && !s.OldVersion(p) {
 			v.Pages = append(v.Pages, p)
 		}
 	}

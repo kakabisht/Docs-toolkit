@@ -255,6 +255,14 @@ func checkOptions(cfg config.Config, f checkFlags) (check.Options, error) {
 	for _, e := range cfg.Check.EntryPages {
 		opt.EntryKeys = append(opt.EntryKeys, crawl.RouteKey(e))
 	}
+	opt.RepoDocs = cfg.Check.RepoDocs
+	for i, p := range cfg.Versions.Latest {
+		r, err := check.NewRelease(p.Name, p.Version, p.Oldest)
+		if err != nil {
+			return opt, fmt.Errorf("versions.latest[%d]: %w", i, err)
+		}
+		opt.Releases = append(opt.Releases, r)
+	}
 	return opt, nil
 }
 

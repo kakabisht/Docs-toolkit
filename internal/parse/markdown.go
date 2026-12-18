@@ -5,6 +5,7 @@ import (
 	"bytes"
 	stdhtml "html"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -58,7 +59,16 @@ var (
 	commentShort = regexp.MustCompile(`(?s)\{\{[<%]-?\s*comment\s*-?[%>]\}\}.*?\{\{[<%]-?\s*/comment\s*-?[%>]\}\}`)
 	mdxImport    = regexp.MustCompile(`(?m)^import\s+[\w{}\s,*]+\s+from\s+['"]([^'"]+\.mdx?)['"]`)
 	snippetRe    = regexp.MustCompile(`(?m)^\s*-{2}8<-{2}\s+["']([^"']+)["']`)
+	// a shortcode alone on its line, and a closing shortcode
+	blockShort = regexp.MustCompile(`(?m)^[ \t]*\{\{[<%]-?\s*(\w[\w/.-]*)(?:\s[^}]*)?-?[%>]\}\}[ \t]*$`)
+	closeShort = regexp.MustCompile(`\{\{[<%]-?\s*/(\w[\w/.-]*)\s*-?[%>]\}\}`)
 )
+
+// noHeadingShortcodes are Hugo's built-in shortcodes, and include shortcodes
+// docsbot expands, that write no headings.
+var noHeadingShortcodes = map[string]bool{"figure": true, "youtube": true, "vimeo": true, "gist": true, "tweet": true, "x": true,
+	"instagram": true, "param": true, "ref": true, "relref": true, "highlight": true, "img": true, "imgproc": true,
+	"include": true, "readfile": true, "comment": true, "qr": true}
 
 // Markdown parses a markdown document (with optional front matter).
 func Markdown(src []byte) *model.Page { return MarkdownWith(src, Options{}) }
@@ -325,6 +335,28 @@ func MarkdownWith(src []byte, opt Options) *model.Page {
 			}
 			p.Includes = append(p.Includes, model.Include{Target: opt.IncludeShortcodes[name], Line: lines.of(m[0]), Kind: "shortcode"})
 		}
+	}
+	// shortcodes on a line of their own that docsbot doesn't expand and that
+	// aren't closed later (so they wrap no text): one such as
+	// {{< cli/tools-list >}} may write headings when the site is built
+	closed := map[string]bool{}
+	for _, m := range closeShort.FindAllSubmatch(body, -1) {
+		closed[string(m[1])] = true
+	}
+	inCodeBlock := func(pos int) bool {
+		for _, r := range code {
+			if pos >= r[0] && pos < r[1] {
+				return true
+			}
+		}
+		return false
+	}
+	for _, m := range blockShort.FindAllSubmatchIndex(body, -1) {
+		name := string(body[m[2]:m[3]])
+		if inCodeBlock(m[2]) || closed[name] || noHeadingShortcodes[name] || opt.IncludeShortcodes[name] != "" || slices.Contains(p.BlockShortcodes, name) {
+			continue
+		}
+		p.BlockShortcodes = append(p.BlockShortcodes, name)
 	}
 	// empty ATX headings ("## ") carry no source segment; place them by scanning
 	emptyATX := regexp.MustCompile(`(?m)^ {0,3}#{1,6}[ \t]*$`)
