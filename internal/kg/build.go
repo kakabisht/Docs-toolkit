@@ -175,8 +175,10 @@ func (b *builder) links() {
 			if t.Exists && t.Page == nil {
 				continue // served by the site but not one of its pages (another language, a file)
 			}
-			if t.Page != nil && t.Page.Draft {
-				continue // a draft is not published, so the graph leaves the link out
+			if t.Page != nil && b.g.Node(PageID(t.Page.Key)) == nil {
+				// a draft, a page of a version readers don't use now, or a page
+				// the run doesn't check: not in the graph, so neither is the link
+				continue
 			}
 			if !t.Exists || t.Page == nil {
 				id := MissingID(l.Href)

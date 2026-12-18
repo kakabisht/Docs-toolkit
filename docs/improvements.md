@@ -5,6 +5,71 @@ description: What changed in each docsbot release, from v0.5.1 back to v0.4.0.
 
 # Changelog
 
+## v0.6.0
+
+Changes since v0.5.1, from a run on the Jaeger docs. Not released yet.
+
+**Upgrade notes.**
+
+- New warnings: `link-external-lost`, `version-outdated` (only with `versions.latest`),
+  `path-missing` and, on a live site, `sitemap-noindex`. At the default fail level
+  (`error`), they don't fail a run.
+- Some `link-external-redirect` findings are gone: a redirect on the same host to the home
+  page, or to the same path with a language or region added, isn't reported. A deep link
+  that redirects to the home page or the top of a section is now `link-external-lost`.
+- Some `link-missing-file` and `link-missing-anchor` errors are gone: links to pages that
+  are published but not checked on the run, and anchors that a shortcode may write, which
+  are now `info`.
+- `check.repo_docs` is on by default, so a run of the whole repository also checks the links
+  and paths in `README.md`, `CONTRIBUTING.md` and `AGENTS.md`.
+- The default User-Agent names the version you run (`docsbot/0.6.0`), not `docsbot/0.1`.
+
+### Added
+
+- **Versioned docs (`versions`).** Name the folders that each hold one version and the
+  versions readers use now. A finding that repeats in several versions is reported once,
+  with the other versions listed; a finding only in old versions is `info`; and `audit`,
+  `graph` and `agent-ready check` leave out the old versions. The Jaeger docs keep 26
+  copies (1.76, 2.0 to 2.23, and `_dev`), so most findings were one problem repeated in
+  each copy.
+- **Outdated releases in examples (`version-outdated`).** With `versions.latest`, an
+  example, inline code or link that uses a release older than the oldest one examples
+  should use is reported, such as `jaeger-1.76.0` when the latest is 2.23.0.
+- **Lost pages (`link-external-lost`).** A deep link that redirects to a site's home page or
+  the top of a section reads as working, but the page it pointed to is gone.
+- **Repository docs (`check.repo_docs`, `path-missing`).** `CONTRIBUTING.md` and `AGENTS.md`
+  tell contributors and AI agents where things are. Their links are checked as GitHub shows
+  them, a link to a folder is fine, and a path in inline code that doesn't exist is
+  reported. External links in these files aren't fetched.
+- **Noindex pages in the sitemap (`sitemap-noindex`).** On a live site, a sitemap that lists
+  pages marked `noindex` is reported once, with the count per section.
+- **htmltest settings.** `IgnoreURLs` and `IgnoreDirs` in `.htmltest.yml` are followed, as
+  lychee's settings are, and htmltest's `refcache.json` is read for `link-cache-stale`.
+  `links.cache_file` names a cache at another path.
+- **`links.redirects`.** Redirect rules that a template writes, which docsbot can't read,
+  can be listed in the config, so links to them are redirects, not broken links.
+- **Forwarded anchors.** When a page forwards old anchors with a script, as Jaeger's Kafka
+  page does, an anchor the script lists is a redirect to its new page.
+
+### Fixed
+
+- **Links to pages the run doesn't check.** A page left out by `include` or `exclude`, or a
+  Hugo page with `build: {render: never}` or `render: link`, is still published. Links to it
+  were `link-missing-file` errors.
+- **Globs with `**` in the middle.** `docs/v2/*/**` didn't match pages in the folders it
+  names. `**` now matches any number of folders anywhere in a glob.
+- **Anchors a shortcode writes.** A missing anchor on a page that uses a shortcode docsbot
+  doesn't run, such as `{{< cli/tools-list >}}`, is `info`, and the message names the
+  shortcode.
+- **Docsy section cards.** The titles of Docsy's generated section cards were read as
+  headings, which gave `heading-skipped-level` on every section page.
+- **Line numbers of leftover markers.** A marker on a later line of a paragraph was
+  reported on the paragraph's first line.
+- **`agent-ready` samples.** Pages marked `noindex` and pages of old versions are left out
+  of the sample: agents and search engines aren't meant to use them.
+- **A graph file in a new folder.** `graph build --db out/graph.db` failed with "unable to
+  open database file" when `out/` didn't exist. The folder is now made first.
+
 ## v0.5.1
 
 Changes since v0.5.0.

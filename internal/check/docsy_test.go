@@ -2,6 +2,7 @@ package check
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -172,5 +173,31 @@ func TestTodoInIncludeIsReportedWhereWritten(t *testing.T) {
 	}
 	if len(todos) != 1 || todos[0].File != "content/docs/_includes/intro.md" || todos[0].Line != 3 {
 		t.Errorf("content-todo: %+v, want one, at content/docs/_includes/intro.md:3", todos)
+	}
+}
+
+// A marker is reported on the line it is written on, not the first line of
+// its paragraph, so the excerpt shows it (Jaeger's Cassandra page: the
+// paragraph starts with a shortcode).
+func TestTodoLineInParagraph(t *testing.T) {
+	dir := writeSite(t, map[string]string{
+		"hugo.yaml":         "title: Lumen\n",
+		"content/_index.md": "---\ntitle: Home\n---\n\n[Storage](storage/)\n",
+		"content/storage.md": "---\ntitle: Storage\n---\n\n{{< danger >}}\nTODO update examples to use config properties.\n{{< /danger >}}\n\n" +
+			"The first line of a paragraph,\nand a second line with FIXME in it.\n",
+	})
+	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range Run(context.Background(), s, Options{Offline: true}) {
+		if f.Rule == "content-todo" {
+			got = append(got, fmt.Sprintf("%d %s", f.Line, f.Excerpt))
+		}
+	}
+	want := "6 TODO update examples to use config properties.|10 and a second line with FIXME in it."
+	if strings.Join(got, "|") != want {
+		t.Errorf("content-todo: %q\nwant %q", strings.Join(got, "|"), want)
 	}
 }

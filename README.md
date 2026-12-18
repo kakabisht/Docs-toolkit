@@ -105,7 +105,7 @@ testdata/fixtures/graph/docs/old-install.md
                    hint: Link to it from a related page or add it to the navigation.
 ```
 
-`docsbot rules` lists the 37 rules with their groups (links, images, structure, metadata, examples,
+`docsbot rules` lists the 41 rules with their groups (links, images, structure, metadata, examples,
 drafts) and default severities. Change a severity with `--rule id=warning` or in the
 config. `--changed-only --base origin/main` reports only on files changed in a pull
 request. Front matter can be validated against a JSON Schema. `links` is a shortcut for

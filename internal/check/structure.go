@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"unicode"
 	"unicode/utf8"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/kakabisht/Docs-toolkit/internal/crawl"
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 )
 
@@ -82,7 +84,7 @@ func (c *checker) structure() {
 				for _, loc := range re.FindAllStringIndex(text, -1) {
 					m := text[loc[0]:loc[1]]
 					if !mentioned(text, loc[0], loc[1]) {
-						c.e.Add("content-todo", f, line, 0, m, fmt.Sprintf("Leftover marker %q", m), "Finish or remove it before publishing.")
+						c.e.Add("content-todo", f, c.lineWith(f, line, m), 0, m, fmt.Sprintf("Leftover marker %q", m), "Finish or remove it before publishing.")
 						return
 					}
 					if mention == "" {
@@ -91,7 +93,7 @@ func (c *checker) structure() {
 				}
 			}
 			if mention != "" {
-				c.e.Add("content-todo-mention", f, line, 0, mention, fmt.Sprintf("Mentions %q in running text: probably about a %s, not a leftover one", mention, mention), "Check it isn't a marker left in by mistake. If these are noise, turn the rule off in check.rules.")
+				c.e.Add("content-todo-mention", f, c.lineWith(f, line, mention), 0, mention, fmt.Sprintf("Mentions %q in running text: probably about a %s, not a leftover one", mention, mention), "Check it isn't a marker left in by mistake. If these are noise, turn the rule off in check.rules.")
 			}
 		}
 		for _, para := range p.Paragraphs {
@@ -105,6 +107,11 @@ func (c *checker) structure() {
 			scan(h.Text, f, h.Line)
 		}
 		if t := strings.ToLower(strings.TrimSpace(p.Title)); t != "" && !p.Draft {
+			// a site with a copy of its docs per version repeats every
+			// title in each copy: compare titles within a version
+			if v, ok := c.s.VersionOf(p); ok {
+				t = v.Folder + "\x00" + t
+			}
 			titles[t] = append(titles[t], p)
 		}
 	}
@@ -146,6 +153,31 @@ func (c *checker) structure() {
 		}
 		c.e.Add("title-duplicate", fileOf(at), 1, 0, "", msg, hint)
 	}
+}
+
+// lineWith is the line, from line on, of the source file that holds text:
+// a paragraph's line is where it starts, and a marker may be on a later one.
+// It is line when the file can't be read or the text isn't found nearby.
+func (c *checker) lineWith(file string, line int, text string) int {
+	if line <= 0 || c.s.Mode != crawl.Local || c.s.Root == "" {
+		return line
+	}
+	if c.lines == nil {
+		c.lines = map[string][]string{}
+	}
+	ls, ok := c.lines[file]
+	if !ok {
+		if b, err := os.ReadFile(filepath.Join(c.s.Root, filepath.FromSlash(file))); err == nil {
+			ls = strings.Split(string(b), "\n")
+		}
+		c.lines[file] = ls
+	}
+	for i := line - 1; i >= 0 && i < len(ls) && i < line-1+50; i++ {
+		if strings.Contains(ls[i], text) {
+			return i + 1
+		}
+	}
+	return line
 }
 
 // listSome joins up to n items and says how many more there are.

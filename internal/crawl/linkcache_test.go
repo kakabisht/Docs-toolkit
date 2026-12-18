@@ -10,7 +10,7 @@ import (
 func TestLycheeCache(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, ".lycheecache"), []byte("https://lumen.example/docs,200,1765604525\n\"https://lumen.example/a,b\",404,1765604525\nhttps://lumen.example/x,Excluded,1765604525\n"), 0o644)
-	lc, err := loadLinkCache(dir)
+	lc, err := loadLinkCache(dir, "")
 	if err != nil || lc == nil {
 		t.Fatal(lc, err)
 	}

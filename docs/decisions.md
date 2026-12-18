@@ -411,3 +411,70 @@ at the link text instead of the URL.
 - **Keep scope apart, not hidden.** Findings tracked in another issue or waiting
   for a maintainer's decision (`check.scope`) are still reported, as `info` and
   in lists of their own, so a reviewer sees them without filing them again.
+
+## D23. Versioned docs: one problem, one finding, where readers are
+
+The Jaeger docs keep a copy of the docs for each release: 26 copies. A broken
+link in a page that every copy has was reported 26 times, so the findings that
+needed work were hard to find, and old copies that nobody maintains failed the
+run.
+
+- **The project says which versions count.** `versions.folders` names the
+  folders that hold one version each, and `versions.current` the versions
+  readers use now. docsbot doesn't guess from folder names or from the
+  generator's menus, because the policy differs between projects.
+- **Report a problem once.** Findings with the same rule, target and message,
+  once the version is taken out, are one finding. It is reported in a current
+  version, or in the newest one if none is current, and lists the others, so
+  the fix can be made in each copy that has it.
+- **Old versions are visible, not failing.** A finding only in versions that
+  aren't current is `info` and out of scope, as in D20 and D22: it is still
+  listed, with the version, but it doesn't fail a run.
+- **Measures describe the current docs.** `audit`, `graph` and the
+  `agent-ready` sample leave out the old versions and pages marked `noindex`.
+  Readers and agents aren't meant to land on them.
+
+What would change it: a generator setting that lists a site's versions and its
+current one, read from the files the build uses, would replace the settings.
+
+## D24. A page the run doesn't check is still a page
+
+`include`, `exclude` and `max_pages` choose what a run checks, not what the
+site publishes. Links into old versions that a run left out were reported as
+broken, and so were links to Hugo pages that have `render: link`.
+
+- **Targets come from the site, not the run.** Pages left out of a run, and
+  Hugo pages that aren't rendered as pages, are still link targets. Their own
+  links aren't checked, and links to their anchors aren't judged.
+- **Read repository files as GitHub shows them.** `CONTRIBUTING.md` and
+  `AGENTS.md` are read on GitHub, so their links resolve from the file's folder
+  and may name folders. Paths in their inline code must exist, because agents
+  follow them. Only paths whose first folder exists are checked, so a path on
+  the reader's machine isn't reported.
+- **Don't fetch more by default.** These files' external links aren't
+  fetched: that would send requests from runs that sent none before.
+
+What would change it: running the generator (D20) would give the list of
+published pages directly.
+
+## D25. Judge a redirect by where it lands
+
+A permanent redirect was always `link-external-redirect`, with the advice to
+update the link. On the Jaeger docs that advice was wrong both ways. Uber's
+blog adds a region to the path (`/in/en/blog/`), which needs no change, and
+was reported 28 times. A guide that now redirects to a company's blog front
+page was one of 593 redirect findings, although the page it pointed to is
+gone.
+
+- **A harmless redirect isn't reported.** A redirect on the same host to the
+  home page, or to the same path with a language or region added, needs no
+  change.
+- **A lost page is a warning.** A deep link that lands on the home page or the
+  top of a section, once languages are taken out, is `link-external-lost`.
+  The page it pointed to is gone, and readers don't get it.
+- **Scripts that forward anchors are read, not run.** A page that maps old
+  anchors to new pages in an inline script is read for the map. docsbot
+  doesn't run JavaScript, as D20 doesn't run the generator.
+
+What would change it: comparing the content of the old and new pages would
+tell a moved page from a lost one more precisely, at the cost of more fetches.

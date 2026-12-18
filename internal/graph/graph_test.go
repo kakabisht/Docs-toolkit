@@ -33,7 +33,8 @@ func TestBuildAndStore(t *testing.T) {
 	if n := g.Node("/guide/configure"); n.Depth != 2 {
 		t.Errorf("configure depth = %d", n.Depth)
 	}
-	db := filepath.Join(t.TempDir(), "g.db")
+	// the folder doesn't exist yet, as out/ in a fresh clone
+	db := filepath.Join(t.TempDir(), "out", "g.db")
 	if err := g.Save(db); err != nil {
 		t.Fatal(err)
 	}

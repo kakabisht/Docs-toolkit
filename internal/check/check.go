@@ -54,6 +54,14 @@ type Options struct {
 	// Scope sorts findings out of scope (work tracked elsewhere) or into
 	// the list a maintainer decides on.
 	Scope []ScopeRule
+	// Releases are products' latest releases: examples that use a version
+	// older than the oldest supported one are reported (rule
+	// version-outdated).
+	Releases []*Release
+	// RepoDocs are files at the repository root that describe the
+	// repository (check.repo_docs): their links and the paths they name are
+	// checked on a run of the whole repository.
+	RepoDocs []string
 }
 
 // ScopeRule matches findings on pages (globs relative to the content root)
@@ -97,10 +105,14 @@ func Run(ctx context.Context, s *crawl.Site, opt Options) []finding.Finding {
 	c.drafts()
 	c.validateExamples(ctx) // before deprecatedNames, which shows its results
 	c.deprecatedNames()
+	c.outdatedVersions()
+	c.sitemapNoIndex()
 	e.Findings = suppressed(e.Findings, s.Pages, c.refText)
 	e.Findings = c.policy(e.Findings)
 	e.Findings = c.scope(e.Findings)
 	e.Findings = c.conditionals(e.Findings)
+	e.Findings = c.shortcodeAnchors(e.Findings)
+	e.Findings = c.versioned(e.Findings)
 	e.Findings = sitewide(e.Findings, len(s.Pages))
 	if opt.Stats != nil {
 		*opt.Stats = *c.stats()
@@ -296,6 +308,55 @@ type checker struct {
 	mdcopies    *mdcopy.Result // links in the Markdown copies llms.txt lists (live mode)
 	results     map[string]*fetch.Response
 	skipped     map[string]string // external URLs not fetched, and why
+	// written: missing anchors on pages with shortcodes that may write
+	// them, by the link's file, line and target: the shortcodes' names
+	written map[linkAt][]string
+	lines   map[string][]string // source files' lines, read once
+}
+
+type linkAt struct {
+	file string
+	line int
+	href string
+}
+
+// mayWrite notes a missing anchor on a page whose shortcodes may write it.
+func (c *checker) mayWrite(file string, line int, href string, target *model.Page) {
+	if len(target.BlockShortcodes) == 0 {
+		return
+	}
+	if c.written == nil {
+		c.written = map[linkAt][]string{}
+	}
+	c.written[linkAt{file, line, href}] = target.BlockShortcodes
+}
+
+// shortcodeAnchors reports a missing anchor as info when the page it is on
+// has a shortcode docsbot doesn't run, which may write the heading when the
+// site is built.
+func (c *checker) shortcodeAnchors(fs []finding.Finding) []finding.Finding {
+	for i := range fs {
+		f := &fs[i]
+		names, ok := c.written[linkAt{f.File, f.Line, f.Target}]
+		if !ok || f.Rule != "link-missing-anchor" || f.Severity == finding.Info {
+			continue
+		}
+		f.Severity = finding.Info
+		f.Message += fmt.Sprintf(" in its source, but it uses %s, which docsbot doesn't run and which may write the heading when the site is built", shortcodeList(names))
+		f.Hint = "Check the built page has the section; if it does, ignore this."
+	}
+	return fs
+}
+
+func shortcodeList(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = "{{< " + n + " >}}"
+	}
+	if len(quoted) == 1 {
+		return "the shortcode " + quoted[0]
+	}
+	return "the shortcodes " + listSome(quoted, 3)
 }
 
 type fileLine struct {
@@ -382,6 +443,7 @@ func (c *checker) links(ctx context.Context) {
 			c.link(p, from, l, file)
 		}
 	}
+	c.repoDocs()
 	c.checkExternal(ctx)
 	c.markdownCopies(ctx)
 	// orphans
@@ -480,6 +542,7 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 	case crawl.KindAnchor:
 		if !hasAnchor(p.Anchors, t.Fragment) {
 			c.e.Add("link-missing-anchor", file, l.Line, l.Column, href, fmt.Sprintf("No heading or element with id %q on this page", t.Fragment), suggestAnchor(p.Anchors, t.Fragment))
+			c.mayWrite(file, l.Line, href, p)
 		}
 	case crawl.KindInternal, crawl.KindAsset:
 		if !t.Exists {
@@ -504,8 +567,12 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 		if t.ViaAlias {
 			c.e.Add("link-redirect", file, l.Line, l.Column, href, fmt.Sprintf("%s is an alias or redirect for %s", href, t.Page.Key), "Link to the canonical page to avoid a redirect hop.")
 		}
+		if t.Page.NotChecked != "" {
+			return // published, but not read: its anchors and navigation entry are not known
+		}
 		if t.Fragment != "" && !hasAnchor(t.Page.Anchors, t.Fragment) {
 			c.e.Add("link-missing-anchor", file, l.Line, l.Column, href, fmt.Sprintf("%s has no heading or element with id %q", fileOf(t.Page), t.Fragment), suggestAnchor(t.Page.Anchors, t.Fragment))
+			c.mayWrite(file, l.Line, href, t.Page)
 		}
 		if s.Nav != nil && s.Nav.Explicit && !s.Nav.Contains(t.Page.Key) && !t.Page.Draft {
 			c.e.Add("link-not-in-nav", file, l.Line, l.Column, href, fmt.Sprintf("Links to %s, which is not in the navigation (%s)", fileOf(t.Page), s.Nav.Source), "Add the page to the navigation, or link to a page that is.")
@@ -690,17 +757,18 @@ func (c *checker) checkExternal(ctx context.Context) {
 		}
 		c.fetched(u, r)
 		var anchors map[string]bool
-		hidden := "" // why anchors may be missing from the HTML
+		hidden := ""                // why anchors may be missing from the HTML
+		var moved map[string]string // anchors a script on the page forwards elsewhere
 		if _, gh := githubRaw(u); gh {
 			if rr := raws[i]; rr != nil && rr.OK() {
 				anchors = githubAnchors(rr.Body)
 			}
 		} else if needBody[u] && r.OK() && strings.Contains(strings.ToLower(r.ContentType), "html") {
 			page := parse.HTML(r.Body)
-			anchors, hidden = page.Anchors, page.AnchorsHidden
+			anchors, hidden, moved = page.Anchors, page.AnchorsHidden, page.AnchorRedirects
 		}
 		for _, ref := range c.external[u] {
-			c.classify(u, r, ref, anchors, hidden)
+			c.classify(u, r, ref, anchors, hidden, moved)
 		}
 	}
 }
@@ -728,8 +796,10 @@ func checkableFragment(u, f string) bool {
 // classify reports what fetching u found for one link to it. anchors are the
 // ids on the fetched page, and hidden says why some may be added in the
 // browser instead (an anchor script): a missing anchor is then unverified,
-// not broken.
-func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[string]bool, hidden string) {
+// not broken. moved are the old anchors a script on the page forwards to a
+// new address: one it lists has moved, and one it doesn't list lands on the
+// script's fallback page.
+func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[string]bool, hidden string, moved map[string]string) {
 	add := func(rule, msg, hint string) {
 		if r.FromCache {
 			// say when a result is not from now, so it isn't taken for one
@@ -767,7 +837,11 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 	case r.Status >= 400:
 		add("link-external-unverified", fmt.Sprintf("%s returns %d", u, r.Status), "Unusual status for a link check; verify by hand.")
 	default:
-		if len(r.Chain) > 0 && (r.Chain[0].Status == 301 || r.Chain[0].Status == 308) && !trivialRedirect(u, r.FinalURL) {
+		switch {
+		case len(r.Chain) == 0 || trivialRedirect(u, r.FinalURL) || harmlessRedirect(u, r.FinalURL):
+		case lostPage(u, r.FinalURL):
+			add("link-external-lost", fmt.Sprintf("%s redirects to %s, a home page or section index, not the page linked to", u, r.FinalURL), "The page was probably removed. Find where its content went, or remove the link.")
+		case r.Chain[0].Status == 301 || r.Chain[0].Status == 308:
 			msg := fmt.Sprintf("%s permanently redirects to %s", u, r.FinalURL)
 			if len(r.Chain) > 1 {
 				msg = fmt.Sprintf("%s redirects %d times, ending at %s", u, len(r.Chain), r.FinalURL)
@@ -775,9 +849,14 @@ func (c *checker) classify(u string, r *fetch.Response, ref extRef, anchors map[
 			add("link-external-redirect", msg, "Update the link to the final URL.")
 		}
 		if anchors != nil && ref.fragment != "" && checkableFragment(u, ref.fragment) && !c.ignoredFragment(ref.fragment) && !hasAnchor(anchors, ref.fragment) {
-			if hidden != "" {
+			switch to, ok := moved[ref.fragment]; {
+			case ok:
+				add("link-external-redirect", fmt.Sprintf("%s#%s is forwarded by a script on the page to %s", u, ref.fragment, to), "Update the link to the section's new address.")
+			case len(moved) > 0:
+				add("link-external-anchor", fmt.Sprintf("%s has no element with id %q, and the script that forwards the page's old anchors doesn't list it, so readers land on the script's fallback page", u, ref.fragment), "Find the section's new address, or link to the page without the anchor.")
+			case hidden != "":
 				add("link-external-unverified", fmt.Sprintf("%s has no element with id %q in its HTML, but %s", u, ref.fragment, hidden), "Open the link in a browser to check the section is there.")
-			} else {
+			default:
 				add("link-external-anchor", fmt.Sprintf("%s has no element with id %q", u, ref.fragment), "The section may have been renamed.")
 			}
 		}
@@ -872,6 +951,90 @@ func shortErr(s string) string {
 	}
 	return s
 }
+
+// locale matches a path segment that may name a language or region: en,
+// in, en-us, pt-br, zh-hans.
+var locale = regexp.MustCompile(`^[a-z]{2}([-_][a-z]{2,4})?$`)
+
+// languages are the ISO 639-1 language codes, so a segment such as /en/ or
+// /pt-br/ can be told from a two-letter page name such as /ok.
+var languages = map[string]bool{}
+
+func init() {
+	for _, l := range strings.Fields(`aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy
+da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik
+io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt
+my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so
+sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu`) {
+		languages[l] = true
+	}
+}
+
+// pathSegs splits a URL path into its lowercase segments.
+func pathSegs(p string) []string {
+	var out []string
+	for _, s := range strings.Split(strings.ToLower(p), "/") {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// withoutLanguage drops the language segments a site puts in front of a
+// path: /en/, /pt-br/.
+func withoutLanguage(segs []string) []string {
+	for len(segs) > 0 && locale.MatchString(segs[0]) && languages[segs[0][:2]] {
+		segs = segs[1:]
+	}
+	return segs
+}
+
+// harmlessRedirect reports a redirect that needs no change to the link: a
+// site that puts the reader's language or region in front of the same path
+// (/blog/post to /in/en/blog/post), or a link to a site's home page, which
+// goes wherever the site sends its readers now.
+func harmlessRedirect(from, to string) bool {
+	a, err1 := url.Parse(from)
+	b, err2 := url.Parse(to)
+	if err1 != nil || err2 != nil || !strings.EqualFold(stripWWW(a.Host), stripWWW(b.Host)) {
+		return false
+	}
+	fs, ts := pathSegs(a.Path), pathSegs(b.Path)
+	if len(fs) == 0 {
+		return true
+	}
+	extra := len(ts) - len(fs)
+	if extra <= 0 || strings.Join(ts[extra:], "/") != strings.Join(fs, "/") {
+		return false
+	}
+	for _, s := range ts[:extra] {
+		if !locale.MatchString(s) {
+			return false
+		}
+	}
+	return true
+}
+
+// indexSegs are the section indexes a site sends readers of a removed page to.
+var indexSegs = map[string]bool{"blog": true, "news": true, "articles": true, "posts": true, "docs": true, "documentation": true, "resources": true, "learn": true, "help": true, "support": true, "community": true}
+
+// lostPage reports a link to a specific page that now ends at a home page or
+// a section index (/blog/), in any language: the page was probably removed.
+func lostPage(from, to string) bool {
+	a, err1 := url.Parse(from)
+	b, err2 := url.Parse(to)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	fs, ts := withoutLanguage(pathSegs(a.Path)), withoutLanguage(pathSegs(b.Path))
+	if len(fs) == 0 || len(ts) >= len(fs) {
+		return false
+	}
+	return len(ts) == 0 || (len(ts) == 1 && indexSegs[ts[0]])
+}
+
+func stripWWW(h string) string { return strings.TrimPrefix(strings.ToLower(h), "www.") }
 
 // trivialRedirect ignores http to https, trailing-slash and www redirects.
 func trivialRedirect(from, to string) bool {

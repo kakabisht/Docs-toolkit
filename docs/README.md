@@ -32,7 +32,7 @@ anywhere you have not configured.
 
 - [Command-line reference](reference/cli.md): every command and flag
 - [Configuration reference](reference/configuration.md): every key in `docsbot.yml`
-- [Check rules](reference/rules.md): the 37 rules, their groups and severities
+- [Check rules](reference/rules.md): the 41 rules, their groups and severities
 - [File formats](reference/file-formats.md): vocabulary, tasks, query log, templates and
   the files docsbot writes
 

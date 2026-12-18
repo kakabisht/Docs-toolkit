@@ -38,12 +38,29 @@ type Sample struct {
 func SamplePages(s *crawl.Site, n, maxPages int) Sample {
 	sm := Sample{Sources: map[string]int{}, Sections: map[string]int{}}
 	var ok []*model.Page
+	noindex, old := 0, 0
 	for _, p := range s.Pages {
 		if p.Err != "" || (p.Status != 0 && p.Status >= 400) {
 			continue
 		}
+		// agents are pointed at the pages search engines index, and at the
+		// versions readers use now
+		if p.NoIndex {
+			noindex++
+			continue
+		}
+		if s.OldVersion(p) {
+			old++
+			continue
+		}
 		ok = append(ok, p)
 		sm.Sources[p.Source]++
+	}
+	if noindex > 0 {
+		sm.Warnings = append(sm.Warnings, fmt.Sprintf("Left out %d pages marked noindex: search engines and agents aren't meant to find them.", noindex))
+	}
+	if old > 0 {
+		sm.Warnings = append(sm.Warnings, fmt.Sprintf("Left out %d pages of versions that aren't in versions.current.", old))
 	}
 	sort.Slice(ok, func(i, j int) bool { return ok[i].Key < ok[j].Key })
 	sm.Discovered = len(ok)

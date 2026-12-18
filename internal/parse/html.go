@@ -38,6 +38,9 @@ func HTML(src []byte) *model.Page {
 				p.AnchorsHidden = "the page loads " + path.Base(strings.SplitN(src, "?", 2)[0]) + ", which adds ids in the browser"
 			} else if src == "" && n.FirstChild != nil && strings.Contains(n.FirstChild.Data, "anchors.add(") {
 				p.AnchorsHidden = "the page adds heading ids in the browser (AnchorJS)"
+			} else if src == "" && n.FirstChild != nil && forwardsAnchors(n.FirstChild.Data) {
+				p.AnchorsHidden = "the page forwards old anchors with a script"
+				p.AnchorRedirects = anchorMap(n.FirstChild.Data)
 			}
 		}
 		if n.Type == html.ElementNode {
@@ -57,6 +60,9 @@ func HTML(src []byte) *model.Page {
 			case atom.Meta:
 				if strings.EqualFold(attr(n, "name"), "description") && p.Description == "" {
 					p.Description = attr(n, "content")
+				}
+				if name := strings.ToLower(attr(n, "name")); (name == "robots" || name == "googlebot") && strings.Contains(strings.ToLower(attr(n, "content")), "noindex") {
+					p.NoIndex = true
 				}
 			case atom.Main:
 				if mainNode == nil {
@@ -87,6 +93,7 @@ func HTML(src []byte) *model.Page {
 	slugs := newSlugger(StyleGitHub)
 	section := ""
 	headingIDs := 0
+	cards := 0 // inside Docsy's section cards
 	var words, chars int
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -101,7 +108,24 @@ func HTML(src []byte) *model.Page {
 			switch n.DataAtom {
 			case atom.Script, atom.Style, atom.Noscript, atom.Template:
 				return
+			case atom.Div:
+				if hasClass(n, "section-index") {
+					// Docsy's cards for a section's child pages: the theme writes
+					// their headings, so they are not part of the page's outline
+					cards++
+					for c := n.FirstChild; c != nil; c = c.NextSibling {
+						walk(c)
+					}
+					cards--
+					return
+				}
 			case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+				if cards > 0 {
+					if id := attr(n, "id"); id != "" {
+						p.Anchors[id] = true
+					}
+					break // its links are still read below
+				}
 				lvl := int(n.Data[1] - '0')
 				txt := strings.Join(strings.Fields(textOf(n)), " ")
 				txt = strings.TrimSuffix(strings.TrimSuffix(txt, "#"), "¶")
@@ -297,4 +321,40 @@ func textOf(n *html.Node) string {
 	}
 	walk(n)
 	return b.String()
+}
+
+// hashRead and hashGo match a script that reads the URL's #fragment and
+// sends the reader to another address.
+var (
+	hashRead = regexp.MustCompile(`location\.hash`)
+	hashGo   = regexp.MustCompile(`location\.(replace|assign)\(|location\.href\s*=[^=]|location\s*=[^=]`)
+	hashPair = regexp.MustCompile(`["']#([\w.:-]+)["']\s*:\s*["']([^"']*)["']`)
+)
+
+// forwardsAnchors reports whether an inline script sends the reader on
+// according to the URL's #fragment: a page whose sections moved elsewhere.
+func forwardsAnchors(js string) bool {
+	return hashRead.MatchString(js) && hashGo.MatchString(js)
+}
+
+// anchorMap reads the old anchors a forwarding script lists ("#old": "new"),
+// or nil when it lists none that can be read.
+func anchorMap(js string) map[string]string {
+	var m map[string]string
+	for _, g := range hashPair.FindAllStringSubmatch(js, -1) {
+		if m == nil {
+			m = map[string]string{}
+		}
+		m[g[1]] = g[2]
+	}
+	return m
+}
+
+func hasClass(n *html.Node, class string) bool {
+	for _, c := range strings.Fields(attr(n, "class")) {
+		if c == class {
+			return true
+		}
+	}
+	return false
 }

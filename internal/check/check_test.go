@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kakabisht/Docs-toolkit/internal/config"
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
 	"github.com/kakabisht/Docs-toolkit/internal/fetch"
 	"github.com/kakabisht/Docs-toolkit/internal/finding"
@@ -43,6 +44,22 @@ func runFixture(t *testing.T, dir string) []finding.Finding {
 	if _, err := os.Stat(filepath.Join(dir, "renames.yaml")); err == nil {
 		if opt.Renames, err = renames.Load(filepath.Join(dir, "renames.yaml")); err != nil {
 			t.Fatal(err)
+		}
+	}
+	// the fixture's latest releases (version-outdated) and repository files
+	// (path-missing)
+	if _, err := os.Stat(filepath.Join(dir, "docsbot.yml")); err == nil {
+		cfg, err := config.Load(filepath.Join(dir, "docsbot.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opt.RepoDocs = cfg.Check.RepoDocs
+		for _, p := range cfg.Versions.Latest {
+			r, err := NewRelease(p.Name, p.Version, p.Oldest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opt.Releases = append(opt.Releases, r)
 		}
 	}
 	return Run(context.Background(), s, opt)
@@ -76,8 +93,8 @@ func TestBrokenFixture(t *testing.T) {
 		seen[f.Rule] = true
 	}
 	for _, id := range finding.RuleIDs() {
-		if strings.HasPrefix(id, "link-external-") || id == "draft-unverified-claims" || id == "code-example-invalid" || id == "link-cache-stale" || id == "markdown-copy-link-broken" {
-			continue // covered by TestExternal, the draft tests, TestCodeValidators, TestLinkCacheStale and TestLiveMarkdownCopies
+		if strings.HasPrefix(id, "link-external-") || id == "draft-unverified-claims" || id == "code-example-invalid" || id == "link-cache-stale" || id == "markdown-copy-link-broken" || id == "sitemap-noindex" {
+			continue // live rules, covered by TestExternal, the draft tests, TestCodeValidators, TestLinkCacheStale, TestLiveMarkdownCopies and TestSitemapNoIndex
 		}
 		if !seen[id] {
 			t.Errorf("rule %s not exercised by the broken fixture", id)

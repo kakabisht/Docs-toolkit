@@ -82,6 +82,12 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 		for _, p := range pages {
 			if pu, err := url.Parse(p); err == nil && s.isInternalURL(pu) {
 				s.Sitemap = append(s.Sitemap, p)
+				if s.SitemapFrom == nil {
+					s.SitemapFrom = map[string]string{}
+				}
+				if _, ok := s.SitemapFrom[p]; !ok {
+					s.SitemapFrom[p] = maps[i]
+				}
 			}
 		}
 	}

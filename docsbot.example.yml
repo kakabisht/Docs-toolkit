@@ -28,6 +28,16 @@ concurrency: 8
 delay: 100ms      # minimum gap between requests to one host
 timeout: 20s
 cache_ttl: 6h     # HTTP cache, so re-runs don't re-fetch external URLs
+# user_agent: "docsbot/<version> (+docs link checker)"  # the default
+
+# A site that keeps a copy of its docs for each version.
+# versions:
+#   folders: [docs/v1/*, docs/v2/*]  # each folder holds one version, named after it
+#   current: [_dev, "2.23"]          # the rest: findings are info, left out of audit
+#   latest:                          # older releases in examples are version-outdated
+#     - name: lumen                  # lumen-1.4.0, lumen:1.4.0, lumen v1.4.0
+#       version: 3.2.0
+#       # oldest: 3.0.0              # default: the latest's major version, .0.0
 
 links:
   external: true
@@ -48,7 +58,10 @@ links:
   # skip_older_than:              # ...and on these once their front matter date is this old
   #   - pages: "blog/**"
   #     days: 365
-  # project_policy: true # follow lychee exclude/exclude_path and link_check_exclude_path
+  # project_policy: true # follow lychee and htmltest settings and link_check_exclude_path
+  # redirects:           # rules the site serves that no file holds (a template writes them)
+  #   - /docs/latest/* /docs/2.23/:splat 302
+  # cache_file: tmp/link-cache.json  # the project's link-check cache, if not at a usual path
 
 check:
   fail_level: error      # lowest severity that exits 1: error | warning | info | off
@@ -58,6 +71,7 @@ check:
   # schema: frontmatter.schema.json   # JSON Schema (JSON or YAML) for front matter
   # todo_patterns: ['\bTODO\b', '\bTBD\b']
   # entry_pages: [/]     # routes allowed to have no inbound links
+  # repo_docs: [README.md, CONTRIBUTING.md, AGENTS.md]  # the default; [] turns it off
   # renames: renames.yaml  # old component names for deprecated-name (docsbot renames build)
   # code_validators:       # run only with --validate-examples: they run local commands
   #   - name: otelcol-contrib

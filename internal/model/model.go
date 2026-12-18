@@ -118,17 +118,34 @@ type Page struct {
 	// AnchorsHidden says why some of an HTML page's anchors may not be in its
 	// HTML: it loads a script that adds ids in the browser, or none of its
 	// headings has an id. "" when the HTML is all there is.
-	AnchorsHidden string      `json:"-"`
-	Links         []Link      `json:"links"`
-	CodeBlocks    []CodeBlock `json:"code_blocks"`
-	Words         int         `json:"words"`
-	Chars         int         `json:"chars"` // characters of content: the source of Markdown, the main text of HTML
-	Status        int         `json:"status,omitempty"`
-	FinalURL      string      `json:"final_url,omitempty"`
-	Source        string      `json:"source"` // llms.txt | sitemap | crawl | local
-	Aliases       []string    `json:"aliases,omitempty"`
-	Draft         bool        `json:"draft,omitempty"`
-	Err           string      `json:"error,omitempty"`
+	AnchorsHidden string `json:"-"`
+	// AnchorRedirects are old anchors a script on the page forwards to
+	// another address, from the script's map (#old -> new address). Set
+	// with AnchorsHidden; an anchor the map doesn't list goes to the
+	// script's fallback page.
+	AnchorRedirects map[string]string `json:"-"`
+	// NoIndex is set when a robots meta tag asks search engines not to index
+	// the page (live mode).
+	NoIndex bool `json:"-"`
+	// BlockShortcodes are shortcodes on a line of their own that docsbot
+	// doesn't expand ({{< cli/tools-list >}}): they may write headings when
+	// the site is built, so an id missing from the source may be there.
+	BlockShortcodes []string    `json:"-"`
+	Links           []Link      `json:"links"`
+	CodeBlocks      []CodeBlock `json:"code_blocks"`
+	Words           int         `json:"words"`
+	Chars           int         `json:"chars"` // characters of content: the source of Markdown, the main text of HTML
+	Status          int         `json:"status,omitempty"`
+	FinalURL        string      `json:"final_url,omitempty"`
+	Source          string      `json:"source"` // llms.txt | sitemap | crawl | local
+	Aliases         []string    `json:"aliases,omitempty"`
+	Draft           bool        `json:"draft,omitempty"`
+	Err             string      `json:"error,omitempty"`
+	// NotChecked says why a page is read only as a link target, not checked:
+	// it is excluded from the run, or the generator doesn't write it (Hugo
+	// build.render). Links to it resolve; its anchors aren't known, so
+	// fragments on links to it aren't checked.
+	NotChecked string `json:"-"`
 
 	// Local-repository fields.
 	RepoPath       string         `json:"repo_path,omitempty"` // path relative to the repository root

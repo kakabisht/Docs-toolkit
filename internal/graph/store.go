@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go driver, no cgo
@@ -46,8 +47,11 @@ CREATE VIEW edges AS
   FROM links WHERE kind IN ('internal','anchor') AND dst_exists = 1;
 `
 
-// Save writes the graph to a fresh SQLite file at path.
+// Save writes the graph to a fresh SQLite file at path, creating its folder.
 func (g *Graph) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
 	os.Remove(tmp)
 	db, err := sql.Open("sqlite", tmp)

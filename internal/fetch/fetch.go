@@ -100,7 +100,7 @@ func New(opt Options) *Client {
 		opt.MaxBody = 20 << 20
 	}
 	if opt.UserAgent == "" {
-		opt.UserAgent = "docsbot/0.1"
+		opt.UserAgent = "docsbot (+docs link checker)"
 	}
 	if opt.PerHost <= 0 {
 		opt.PerHost = 2

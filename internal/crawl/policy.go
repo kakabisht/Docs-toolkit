@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"gopkg.in/yaml.v3"
 
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 )
 
 // LinkPolicy is the project's own link-check policy: links its link checker
 // never checks, and pages whose links it doesn't check (old blog posts, for
-// example). docsbot reads it from the lychee configuration, the
+// example). docsbot reads it from the lychee and htmltest configurations, the
 // link_check_exclude_path front matter key and the links.skip_pages setting,
 // so findings on those pages can be reported apart from the rest.
 type LinkPolicy struct {
@@ -100,7 +101,7 @@ func (lp *LinkPolicy) SkipsLink(forms ...string) bool {
 func (s *Site) loadPolicy(opt LocalOptions, project bool) {
 	skipPages := opt.SkipPages
 	if project {
-		switch lc, err := loadLinkCache(s.Root); {
+		switch lc, err := loadLinkCache(s.Root, opt.LinkCacheFile); {
 		case err != nil:
 			s.Notes = append(s.Notes, fmt.Sprintf("the project's link cache could not be read, so cached results are not compared with live ones: %v", err))
 		case lc != nil:
@@ -154,6 +155,28 @@ func (s *Site) loadPolicy(opt LocalOptions, project bool) {
 		}
 		if n > 0 {
 			lp.Sources = append(lp.Sources, f)
+		}
+	}
+	if project {
+		if conf, f := readHTMLTest(s.Root); conf != nil {
+			// IgnoreDirs are folders of the built site htmltest doesn't
+			// check; IgnoreURLs are links it never checks
+			n := add(f, conf.IgnoreDirs, false)
+			for _, p := range conf.IgnoreURLs {
+				if seenEx[p] {
+					continue
+				}
+				seenEx[p] = true
+				if re, err := regexp.Compile(p); err == nil {
+					lp.Exclude = append(lp.Exclude, re)
+					n++
+				} else {
+					bad = append(bad, fmt.Sprintf("%s: %q", f, p))
+				}
+			}
+			if n > 0 {
+				lp.Sources = append(lp.Sources, f)
+			}
 		}
 	}
 	for _, p := range s.Pages {
@@ -216,4 +239,47 @@ func PageDate(p *model.Page) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
+}
+
+// htmlTestConf is the part of an htmltest configuration docsbot follows.
+type htmlTestConf struct {
+	IgnoreURLs      []string `yaml:"IgnoreURLs"`
+	IgnoreDirs      []string `yaml:"IgnoreDirs"`
+	OutputDir       string   `yaml:"OutputDir"`
+	OutputCacheFile string   `yaml:"OutputCacheFile"`
+}
+
+// htmlTestFiles are the names htmltest reads its configuration from.
+var htmlTestFiles = []string{".htmltest.yml", ".htmltest.yaml", "htmltest.yml"}
+
+// readHTMLTest reads the project's htmltest configuration, if it has one,
+// and the file it came from.
+func readHTMLTest(root string) (*htmlTestConf, string) {
+	for _, f := range htmlTestFiles {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		if err != nil {
+			continue
+		}
+		var conf htmlTestConf
+		if err := yaml.Unmarshal(b, &conf); err != nil {
+			continue
+		}
+		return &conf, f
+	}
+	return nil, ""
+}
+
+// caches are where htmltest keeps its cache of results: its output folder
+// (tmp/.htmltest/refcache.json by default), and the copies projects commit
+// so the cache survives between CI runs (Docsy sites keep it in data/ or
+// static/).
+func (c *htmlTestConf) caches() []string {
+	dir, file := c.OutputDir, c.OutputCacheFile
+	if dir == "" {
+		dir = "tmp/.htmltest"
+	}
+	if file == "" {
+		file = "refcache.json"
+	}
+	return []string{filepath.ToSlash(filepath.Join(dir, file)), "data/" + file, "static/" + file}
 }

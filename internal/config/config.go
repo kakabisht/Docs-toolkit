@@ -49,12 +49,44 @@ type Config struct {
 
 	File string `yaml:"-"` // the config file that was read
 
+	// Versions describes a site that keeps a copy of its docs for each
+	// version: where the copies are, which versions readers use now, and the
+	// latest release of each product the examples install.
+	Versions VersionsConfig `yaml:"versions"`
+
 	Links LinksConfig `yaml:"links"`
 	Audit AuditConfig `yaml:"audit"`
 	Check CheckConfig `yaml:"check"`
 	Graph GraphConfig `yaml:"graph"`
 	Draft DraftConfig `yaml:"draft"`
 	Agent AgentConfig `yaml:"agent"`
+}
+
+// VersionsConfig describes a site that keeps a copy of its docs per version.
+type VersionsConfig struct {
+	// Folders are globs of the folders that each hold one version of the
+	// docs, relative to the content root: [docs/v1/*, docs/v2/*]. A version
+	// is named after its folder.
+	Folders []string `yaml:"folders"`
+	// Current are the versions readers use now, by folder name: [_dev, "2.23"].
+	// Findings on the other versions are info, a problem repeated across
+	// versions is reported once, and audit, graph and agent-ready leave the
+	// other versions out. None named means every version is current.
+	Current []string `yaml:"current"`
+	// Latest are the latest releases of products that examples download or
+	// run: version numbers older than Oldest next to the product's name are
+	// reported (rule version-outdated).
+	Latest []ProductRelease `yaml:"latest"`
+}
+
+// ProductRelease is a product's latest release.
+type ProductRelease struct {
+	Name    string `yaml:"name"`    // as it is written next to a version: lumen (lumen-3.2.0, lumen:3.2.0, lumen v3.2.0)
+	Version string `yaml:"version"` // the latest release: 3.2.0
+	// Oldest is the oldest version examples may use; older ones are
+	// reported. Default: the first release of the latest's major version
+	// (2.0.0), or the latest release itself for 0.x versions.
+	Oldest string `yaml:"oldest"`
 }
 
 // AgentConfig sets up `agent run`. The model provider is the draft section's.
@@ -109,6 +141,11 @@ type CheckConfig struct {
 	// elsewhere, and which need a maintainer's decision. Both are reported
 	// as info, in lists of their own.
 	Scope ScopeConfig `yaml:"scope"`
+	// RepoDocs are files at the repository root that describe the repository,
+	// such as CONTRIBUTING.md. On a whole-repository run their links, and
+	// the repository paths they name in inline code, are checked too. An
+	// empty list turns this off.
+	RepoDocs []string `yaml:"repo_docs"`
 }
 
 // ScopeConfig sorts findings out of scope.
@@ -176,6 +213,15 @@ type LinksConfig struct {
 	// ProjectPolicy reads the project's own link-check configuration (lychee
 	// exclude and exclude_path, link_check_exclude_path front matter). Default true.
 	ProjectPolicy *bool `yaml:"project_policy"`
+	// Redirects are redirect rules the site serves but that docsbot can't read
+	// from a file, such as rules a template generates, in the _redirects
+	// format: "/docs/latest/* /docs/2.23/:splat 302". Links to them count as
+	// redirects, not broken links.
+	Redirects []string `yaml:"redirects"`
+	// CacheFile is the project's link checker cache, relative to the
+	// repository root, when it isn't found on its own (lychee and htmltest
+	// caches at their usual paths are).
+	CacheFile string `yaml:"cache_file"`
 	// Relative says how a relative link that is not a file path resolves:
 	// "file" (default) from the source file's folder first, then from the
 	// published page; "url" from the published page first, as a browser does
@@ -233,7 +279,7 @@ func Default() Config {
 		Concurrency: 8,
 		Delay:       100 * time.Millisecond,
 		Timeout:     20 * time.Second,
-		UserAgent:   "docsbot/0.1 (+docs link checker)",
+		UserAgent:   "", // docsbot/<version> (+docs link checker), set by the command
 		CacheDir:    defaultCacheDir(),
 		CacheTTL:    6 * time.Hour,
 		Links: LinksConfig{
@@ -242,7 +288,7 @@ func Default() Config {
 			MaxRedirects:    10,
 			ExternalPerHost: 2,
 		},
-		Check: CheckConfig{FailLevel: "error"},
+		Check: CheckConfig{FailLevel: "error", RepoDocs: []string{"README.md", "CONTRIBUTING.md", "AGENTS.md"}},
 		Audit: AuditConfig{
 			Afdocs:       "auto",
 			AfdocsCmd:    "npx -y afdocs@0.23",
