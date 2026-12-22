@@ -277,6 +277,17 @@ On a live site, the check `markdown-copy-links` reads every Markdown copy that `
 lists and checks its links against the published site. It counts inline and reference-style
 links, and links to `.md` files, so you can compare the numbers with a scan of your own.
 
+docsbot's other site checks:
+
+| Check | What it reports |
+| --- | --- |
+| `page-descriptions` | pages without a description. Descriptions that are one template with the title put in (`Lumen documentation for {title}`), on at least three pages and half of those with a description, count as missing: they say nothing the title doesn't |
+| `click-depth` | pages more than `audit.max_depth` clicks from the entry page. Skipped when there is no entry page (see [`audit`](configuration.md#agent-readiness)) |
+| `robots-txt` | a `robots.txt` with no directives and no `Sitemap:` line, such as an HTML page served at that address, or none at all. Skipped for a repository that writes it from code (`app/robots.ts`) |
+| `mcp-server` | whether `llms.txt` or a page tells agents about an MCP server. Not scored |
+| `version-canonicals` | on a live site with [`versions`](configuration.md#versions): numbered copies of a page that are their own canonical while a `latest` copy exists, with both in the sitemap |
+| `code-languages-html` | code blocks whose Markdown declares a language that the HTML leaves out, as highlighters such as Shiki do. On a live site, from pages that have a Markdown copy; for a repository, from the sampled pages, read from `--site` or `base_url` when AFDocs runs against it |
+
 ### docsbot agent-ready generate
 
 Write `llms.txt`, `llms-full.txt`, Markdown copies of pages, a copy-as-Markdown script and

@@ -5,6 +5,76 @@ description: What changed in each docsbot release, from v0.6.1 back to v0.4.0.
 
 # Changelog
 
+## Unreleased
+
+Changes since v0.6.1, from a run on the Prometheus docs (prometheus.io, a Next.js site
+that copies the docs of two other repositories in when it builds). On the repository as it
+is, the run gave 138 errors, 137 of them false. With these changes, `mounts` and
+`versions.published`, it gives 14 errors, all real: 12 dead links and anchors, and 2
+redirect rules that lead to a 404.
+
+### Added
+
+- **`mounts`.** Serve a local folder, such as a checkout of another repository's docs, at a
+  route. `skip` leaves out files the build skips, and `root_links` sends links that start
+  with `/` in those pages to the other repository, as prometheus.io's build does. With
+  `repo`, `ref` and `path` instead of `source`, docsbot fetches that folder at that ref into
+  its cache (a shallow git fetch of the folder only), reuses it for `cache_ttl`, and uses
+  only the cache with `check --offline`. The run summary gives the commit each folder was
+  read at. See [Mounts](reference/configuration.md#mounts).
+- **Next.js sites.** A `next.config.*` file makes the repository root the content root, so
+  `docs/x.md` is served at `/docs/x`. Markdown at the top of the repository, `README.md`
+  files and Markdown kept with the code aren't pages. The routes of page components
+  (`app/**/page.tsx`, `pages/**`) are link targets, without the ones a `[segment]` fills in.
+- **`known_routes`.** Routes, or globs of routes, the site publishes from something docsbot
+  doesn't read.
+- **Route patterns.** A `routes` key with `:name` parts maps file paths to routes:
+  `"blog/posts/:year-:month-:day-:slug.md": /blog/:year/:month/:day/:slug/`.
+- **`versions.published`.** The versions the site serves at a route with `:version`. A link
+  to another served version that the run doesn't read is the new `link-other-version`
+  (info); a link to a version it doesn't list is `link-missing-file`, and the message names
+  the version. `sitemap` adds the versions the site's sitemap lists, fetched and cached as a
+  mount is; prometheus.io's sitemap leaves out versions it serves, such as 2.55, so list
+  those too. On a live site the routes group a page's copies in each
+  version, as `versions.folders` does for a repository.
+- **`redirect-target-missing`** (error) reports a redirect rule whose destination doesn't
+  exist, on the rule's line. **`redirect-shadows-page`** (warning) reports a forced rule
+  (`301!`) over a page that has content.
+- **New `agent-ready` checks:** `robots-txt`, `mcp-server` (not scored),
+  `version-canonicals` (live sites) and `code-languages-html`, which compares the languages
+  the Markdown declares with the HTML's. See [the CLI reference](reference/cli.md#docsbot-agent-ready-check).
+- **Schema-style config references define their keys.** A YAML block of
+  `[ key: <type> | default = x ]` lines, and the block under a `` `<type>` `` heading, define
+  config keys in the graph, with the type's keys under each key of that type
+  (`scrape_configs.job_name`). On the Prometheus docs, entities defined nowhere fell from
+  618 to 309.
+
+### Changed
+
+- **The entry page isn't guessed.** It is the page at `/`, the page `/` or `/docs/`
+  redirects to, the first of `check.entry_pages`, or the index at the top of the content.
+  The shortest route was used before, which on prometheus.io was `/docs/specs`. With none
+  of these, click depth is skipped and the report says so.
+- **`page-descriptions`** counts descriptions that are one template with the title put in
+  as missing.
+- **Live sites: links in the content only.** The element marked `data-pagefind-body` is the
+  page's content when there is one, and links in `<nav>` and `<aside>` inside the content
+  are menu links.
+- **URL quality** judges the URL a page is published at, and doesn't count a date in a
+  blog, news or release-notes URL.
+
+### Fixed
+
+- A text fragment (`#:~:text=`) was checked as an anchor.
+- Cloudflare's email links (`/cdn-cgi/l/email-protection`) were reported as missing pages.
+- A broken link to the site root got "Did you mean" with a page whose name is short.
+- "Did you mean" read the `.0` of `spec_2.0` as a file extension, and suggested the wrong
+  page.
+- Go's HTTP/2 client wrote "protocol error: received DATA on a HEAD request" to the
+  terminal when a server sent a body with a HEAD response. The line is dropped; the result
+  was right.
+- The graph's config keys included `true`, `false` and numbers.
+
 ## v0.6.1
 
 Release and security changes only. docsbot reports the same findings as v0.6.0.

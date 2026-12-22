@@ -169,7 +169,10 @@ func GraphChecks(g *graph.Graph, lr *links.Report, opt Options) []Check {
 		c.Score = ratio(len(deep))
 		c.Status = grade3(c.Score, 0.95, 0.8)
 		c.Message = fmt.Sprintf("%s deeper than %d clicks or unreachable from %s", pages_(len(deep)), opt.MaxDepth, g.Entry)
-		if len(deep) > 0 {
+		if g.Entry == "" {
+			c.Status, c.Score, c.Message = Skip, 1, "no entry page found (no page at /, no redirect from / or /docs/); set check.entry_pages"
+		}
+		if len(deep) > 0 && g.Entry != "" {
 			c.Fix = "Flatten navigation: link deep pages from section index pages so each is a few hops from the entry."
 			c.Examples = sample(deep, 5)
 		}
@@ -229,11 +232,20 @@ func GraphChecks(g *graph.Graph, lr *links.Report, opt Options) []Check {
 				bad = append(bad, n.Key)
 			}
 		}
+		missing := len(bad)
+		tmpl, same := templated(pages)
+		bad = append(bad, same...)
 		c.Score = ratio(len(bad))
 		c.Status = grade3(c.Score, 0.9, 0.6)
-		c.Message = fmt.Sprintf("%d of %d pages have a description", len(pages)-len(bad), len(pages))
+		c.Message = fmt.Sprintf("%d of %d pages have a description", len(pages)-missing, len(pages))
+		if len(same) > 0 {
+			c.Message += fmt.Sprintf("; %d of them are one template with the title put in (%q), which says nothing the title doesn't", len(same), tmpl)
+		}
 		if len(bad) > 0 {
 			c.Fix = "Add a one-sentence description (front matter or <meta name=description>). It becomes the llms.txt summary agents use to pick pages."
+			if len(same) > 0 {
+				c.Fix = "Write each page's description: what the page covers, in one sentence. A template with the title in it doesn't help an agent choose."
+			}
 			c.Examples = sample(bad, 5)
 		}
 		out = append(out, c)
@@ -387,6 +399,47 @@ func MarkdownCopyCheck(res *mdcopy.Result) Check {
 		}
 	}
 	return c
+}
+
+// templated finds descriptions that are one template with the page's title
+// put in ("Lumen documentation for {title}"), when at least three pages and
+// at least half of those with a description share it. It returns the
+// template and the pages.
+func templated(pages []*graph.Node) (string, []string) {
+	groups := map[string][]string{}
+	described := 0
+	for _, n := range pages {
+		d := strings.ToLower(strings.Join(strings.Fields(n.Description), " "))
+		t := strings.ToLower(strings.TrimSpace(n.Title))
+		if d == "" {
+			continue
+		}
+		described++
+		if t == "" || !strings.Contains(d, t) {
+			continue
+		}
+		k := strings.Replace(d, t, "{title}", 1)
+		groups[k] = append(groups[k], n.Key)
+	}
+	best := ""
+	for k, ks := range groups {
+		if len(ks) > len(groups[best]) || (len(ks) == len(groups[best]) && k < best) {
+			best = k
+		}
+	}
+	if ks := groups[best]; best != "" && len(ks) >= 3 && len(ks)*2 >= described {
+		// keep the template as written on its first page
+		for _, n := range pages {
+			if n.Key == ks[0] {
+				d := strings.Join(strings.Fields(n.Description), " ")
+				if i := strings.Index(strings.ToLower(d), strings.ToLower(strings.TrimSpace(n.Title))); i >= 0 {
+					best = d[:i] + "{title}" + d[i+len(strings.TrimSpace(n.Title)):]
+				}
+			}
+		}
+		return best, ks
+	}
+	return "", nil
 }
 
 // GraphScore is the weighted score (0-100) of non-skipped checks.

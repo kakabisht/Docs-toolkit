@@ -49,7 +49,9 @@ func Build(s *crawl.Site, opt Options) *Graph {
 	s = s.Published() // drafts are not published, so not part of the graph
 	b := &builder{s: s, opt: opt, g: &Graph{Source: s.Source, Meta: map[string]string{}}, seen: map[string]bool{}}
 	b.pg = graph.Build(s)
-	b.g.Entry = PageID(b.pg.Entry)
+	if b.pg.Entry != "" {
+		b.g.Entry = PageID(b.pg.Entry)
+	}
 	b.g.Meta["generator"] = s.Generator
 	b.g.Meta["anchor_style"] = s.AnchorStyle
 	if s.Nav != nil {
@@ -427,6 +429,9 @@ func (b *builder) entities() {
 		if o.kind == KCommand || o.kind == KFlag {
 			return known[strings.Fields(o.name)[0]]
 		}
+		if o.kind == KConfig && valueName(o.name) {
+			return false // true, false, numbers: values, not keys
+		}
 		return true
 	}
 
@@ -446,6 +451,11 @@ func (b *builder) entities() {
 			occ = append(occ, occurrence{KGlossary, p.Title, EDefines, 1, p.Title})
 		}
 		all = append(all, pageOcc{p, occ})
+	}
+	// config keys that schema blocks ([ key: <type> | default ]) define
+	defs := schemaDefinitions(s.Pages)
+	for i := range all {
+		all[i].occ = append(all[i].occ, defs[all[i].p]...)
 	}
 	// 2. entity nodes, merging aliases from the vocabulary
 	entityFor := map[string]string{} // lowercased name -> entity id
@@ -509,6 +519,9 @@ func (b *builder) entities() {
 	for _, po := range all {
 		for _, o := range po.occ {
 			if o.kind != "" {
+				continue
+			}
+			if valueName(o.name) {
 				continue
 			}
 			if id, ok := entityFor[strings.ToLower(o.name)]; ok {

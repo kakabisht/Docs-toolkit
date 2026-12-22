@@ -3,6 +3,10 @@ check:
   renames: renames.yaml
   schema: frontmatter.schema.yaml
 versions:
+  # the agent's docs are another set, served for these versions
+  published:
+    - route: /agent/:version/
+      versions: [latest, "2.55"]
   latest:
     - name: lumen
       version: 3.2.0

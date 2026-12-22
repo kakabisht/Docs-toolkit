@@ -22,6 +22,28 @@ type redirect struct {
 	to     string
 	status int
 	source string // file the rule came from
+	raw    string // the source route as written
+	line   int    // line of the rule in source, when known
+	forced bool   // the rule applies even where a file exists (status!)
+}
+
+// RedirectRule is a redirect rule as the site's files give it.
+type RedirectRule struct {
+	From, To string
+	Status   int
+	Forced   bool   // applies even where a page exists (Netlify's 301!)
+	File     string // repository path of the file it came from, or links.redirects
+	Line     int    // 0 when not known
+}
+
+// RedirectRules lists the redirect rules read from the repository, in order.
+func (s *Site) RedirectRules() []RedirectRule {
+	out := make([]RedirectRule, 0, len(s.redirects))
+	for _, r := range s.redirects {
+		file := strings.TrimSuffix(r.source, " (redirects)")
+		out = append(out, RedirectRule{From: r.raw, To: r.to, Status: r.status, Forced: r.forced, File: file, Line: r.line})
+	}
+	return out
 }
 
 // redirectTo applies the first rule that matches route (a RouteKey) and
@@ -126,7 +148,7 @@ func newRedirect(from, to string, status int, source string) (redirect, bool) {
 	if status == 0 {
 		status = 301
 	}
-	return redirect{from: routeSegments(from), to: to, status: status, source: source}, true
+	return redirect{from: routeSegments(from), to: to, status: status, source: source, raw: from}, true
 }
 
 // loadRedirects reads the rules of the links.redirects setting first, then
@@ -155,11 +177,22 @@ func (s *Site) loadRedirects(configured []string) {
 				From   string `toml:"from"`
 				To     string `toml:"to"`
 				Status int    `toml:"status"`
+				Force  bool   `toml:"force"`
 			} `toml:"redirects"`
 		}
 		if _, err := toml.Decode(string(b), &conf); err == nil {
+			lines := strings.Split(string(b), "\n")
+			at := 0 // rules are in file order: look for each one's from after the last
 			for _, r := range conf.Redirects {
-				if rd, ok := newRedirect(r.From, r.To, r.Status, "netlify.toml"); ok {
+				rd, ok := newRedirect(r.From, r.To, r.Status, "netlify.toml")
+				for i := at; i < len(lines); i++ {
+					if k, v, found := strings.Cut(lines[i], "="); found && strings.TrimSpace(k) == "from" && strings.Trim(strings.TrimSpace(v), `"'`) == r.From {
+						rd.line, at = i+1, i+1
+						break
+					}
+				}
+				if ok {
+					rd.forced = r.Force
 					s.redirects = append(s.redirects, rd)
 				}
 			}
@@ -209,7 +242,9 @@ func (s *Site) loadRedirects(configured []string) {
 
 func (s *Site) readRedirectsFile(b []byte, source string) {
 	sc := bufio.NewScanner(bytes.NewReader(b))
+	n := 0
 	for sc.Scan() {
+		n++
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") || strings.Contains(line, "{{") {
 			continue
@@ -223,6 +258,10 @@ func (s *Site) readRedirectsFile(b []byte, source string) {
 			status, _ = strconv.Atoi(strings.TrimSuffix(f[2], "!"))
 		}
 		if rd, ok := newRedirect(f[0], f[1], status, source); ok {
+			rd.line, rd.forced = n, len(f) > 2 && strings.HasSuffix(f[2], "!")
+			if source == "links.redirects" {
+				rd.line = 0
+			}
 			s.redirects = append(s.redirects, rd)
 		}
 	}

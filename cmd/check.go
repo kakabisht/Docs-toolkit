@@ -113,6 +113,7 @@ func runCheck(cmd *cobra.Command, args []string, f checkFlags) error {
 	}
 	client := newClient(cfg)
 	opt.Client = client
+	cfg.Offline = f.offline
 	s, err := loadSite(cmd.Context(), cfg, client, source)
 	if err != nil {
 		return err
@@ -400,6 +401,9 @@ func runSummary(s *crawl.Site, st *check.Stats) *finding.Run {
 	}
 	if len(st.NotFetched) > 0 {
 		r.NotFetched = st.NotFetched
+	}
+	for _, f := range s.Fetched {
+		r.Fetched = append(r.Fetched, finding.Fetched{For: f.For, Source: f.Source, Commit: f.Commit, Cached: f.Cached, At: f.At})
 	}
 	if s.Policy != nil {
 		r.Policy = s.Policy.Sources

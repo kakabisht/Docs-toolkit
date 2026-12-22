@@ -107,6 +107,7 @@ func Run(ctx context.Context, s *crawl.Site, opt Options) []finding.Finding {
 	c.deprecatedNames()
 	c.outdatedVersions()
 	c.sitemapNoIndex()
+	c.redirectRules()
 	e.Findings = suppressed(e.Findings, s.Pages, c.refText)
 	e.Findings = c.policy(e.Findings)
 	e.Findings = c.scope(e.Findings)
@@ -538,6 +539,10 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 	}
 	switch t.Kind {
 	case crawl.KindOther:
+		if t.Version != "" {
+			c.e.Add("link-other-version", file, l.Line, l.Column, href, fmt.Sprintf("Links to version %s, which the site serves but this run doesn't read, so the link isn't checked", t.Version),
+				"Read that version too (mounts), or link to the version this run reads.")
+		}
 		return
 	case crawl.KindAnchor:
 		if !hasAnchor(p.Anchors, t.Fragment) {
@@ -553,6 +558,11 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 			what := "a page or file"
 			if l.Image {
 				what = "an image"
+			}
+			if t.VersionRetired {
+				c.e.Add(missingRule, file, l.Line, l.Column, href, fmt.Sprintf("Links to version %s of the docs, which isn't among the versions the site serves: %s", t.Version, href),
+					fmt.Sprintf("Link to a version the site serves (versions.published: %s). If the site still serves %s, add it to versions.published.", listSome(t.Versions, 6), t.Version))
+				return
 			}
 			c.e.Add(missingRule, file, l.Line, l.Column, href, fmt.Sprintf("Links to %s that does not exist: %s", what, href), c.suggestPage(t))
 			return
@@ -650,7 +660,13 @@ func (c *checker) suggestPage(t crawl.Target) string {
 	if want == "" || want == "." || want == "/" {
 		want = path.Base(t.Key)
 	}
-	want = strings.TrimSuffix(want, path.Ext(want))
+	if crawl.IsSourceExt(path.Ext(want)) {
+		want = strings.TrimSuffix(want, path.Ext(want)) // a file name: compare without .md
+	}
+	if want == "" || want == "/" || want == "." {
+		// the site root has no name to compare
+		return "Fix the path, or remove the link if the page was deleted."
+	}
 	best, bestD := "", 1<<30
 	for _, p := range c.s.Pages {
 		name := path.Base(p.Key)
@@ -658,7 +674,7 @@ func (c *checker) suggestPage(t crawl.Target) string {
 			best, bestD = fileOf(p), d
 		}
 	}
-	if best != "" && bestD <= max(2, len(want)/3) {
+	if best != "" && bestD <= max(2, len(want)/3) && bestD < len([]rune(want)) {
 		return "Did you mean " + best + "?"
 	}
 	return "Fix the path, or remove the link if the page was deleted."

@@ -28,7 +28,17 @@ func fixture(name string) string { return filepath.Join("..", "..", "testdata", 
 
 func runFixture(t *testing.T, dir string) []finding.Finding {
 	t.Helper()
-	s, err := crawl.LoadLocal(dir, crawl.LocalOptions{NoGit: true})
+	lo := crawl.LocalOptions{NoGit: true}
+	if _, err := os.Stat(filepath.Join(dir, "docsbot.yml")); err == nil {
+		cfg, err := config.Load(filepath.Join(dir, "docsbot.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range cfg.Versions.Published {
+			lo.Published = append(lo.Published, crawl.PublishedVersions{Route: p.Route, Names: p.Versions})
+		}
+	}
+	s, err := crawl.LoadLocal(dir, lo)
 	if err != nil {
 		t.Fatal(err)
 	}

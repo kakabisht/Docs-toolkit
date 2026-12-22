@@ -43,6 +43,9 @@ func init() {
 	reg("path-missing", Links, Warning, "A repository file such as CONTRIBUTING.md names a path, in inline code, that does not exist in the repository")
 	reg("nav-missing-target", Links, Error, "Navigation entry points to a page that does not exist")
 	reg("page-duplicate-slug", Links, Error, "Two files publish to the same URL")
+	reg("link-other-version", Links, Info, "Link to a version of the docs that the site serves but the run doesn't read; not checked")
+	reg("redirect-target-missing", Links, Error, "A redirect rule (_redirects, netlify.toml, front matter) sends readers to a page that does not exist")
+	reg("redirect-shadows-page", Links, Warning, "A forced redirect rule (301!) hides a page that is published at the same address")
 	// external links
 	reg("link-external-broken", Links, Error, "External URL returns 404 or 410")
 	reg("link-external-server-error", Links, Warning, "External URL returns a server error (5xx) after a retry")

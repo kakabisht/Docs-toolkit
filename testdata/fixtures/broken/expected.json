@@ -10,6 +10,37 @@
     "excerpt": "Shared text lives in `snippets/shared.md`. The old `snippets/intro.md` was merged into it."
   },
   {
+    "rule": "redirect-target-missing",
+    "severity": "error",
+    "file": "docs/_redirects",
+    "line": 3,
+    "message": "The redirect from /setup/ goes to /guide/setup/, which does not exist",
+    "hint": "Point the rule at the page's new address, or remove the rule if the page is gone.",
+    "target": "/guide/setup/",
+    "excerpt": "/setup/        /guide/setup/    301"
+  },
+  {
+    "rule": "redirect-shadows-page",
+    "severity": "warning",
+    "file": "docs/_redirects",
+    "line": 4,
+    "message": "The forced redirect from /orphan/ to /guide/install/ hides docs/orphan.md, which is published at that address",
+    "hint": "Remove the page, or drop the ! so the page is served.",
+    "target": "/orphan/",
+    "excerpt": "/orphan/       /guide/install/  301!"
+  },
+  {
+    "rule": "link-other-version",
+    "severity": "info",
+    "file": "docs/guide/configure.md",
+    "line": 8,
+    "column": 22,
+    "message": "Links to version 2.55, which the site serves but this run doesn't read, so the link isn't checked",
+    "hint": "Read that version too (mounts), or link to the version this run reads.",
+    "target": "/agent/2.55/options/",
+    "excerpt": "Set the options. The [agent's options](/agent/2.55/options/) are documented apart."
+  },
+  {
     "rule": "content-todo",
     "severity": "warning",
     "file": "docs/guide/configure.md",

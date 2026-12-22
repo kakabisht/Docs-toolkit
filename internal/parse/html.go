@@ -30,7 +30,7 @@ func HTML(src []byte) *model.Page {
 		return p
 	}
 	var title, h1 string
-	var mainNode *html.Node
+	var mainNode, pagefind *html.Node
 	var walkAll func(*html.Node)
 	walkAll = func(n *html.Node) {
 		if n.Type == html.ElementNode && n.DataAtom == atom.Script && p.AnchorsHidden == "" {
@@ -64,6 +64,10 @@ func HTML(src []byte) *model.Page {
 				if name := strings.ToLower(attr(n, "name")); (name == "robots" || name == "googlebot") && strings.Contains(strings.ToLower(attr(n, "content")), "noindex") {
 					p.NoIndex = true
 				}
+			case atom.Link:
+				if p.Canonical == "" && strings.EqualFold(strings.TrimSpace(attr(n, "rel")), "canonical") {
+					p.Canonical = strings.TrimSpace(attr(n, "href"))
+				}
 			case atom.Main:
 				if mainNode == nil {
 					mainNode = n
@@ -76,12 +80,19 @@ func HTML(src []byte) *model.Page {
 			if mainNode == nil && strings.EqualFold(attr(n, "role"), "main") {
 				mainNode = n
 			}
+			if _, ok := attrOK(n, "data-pagefind-body"); ok && pagefind == nil {
+				// Pagefind's mark for the text to index: the page's content
+				pagefind = n
+			}
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walkAll(c)
 		}
 	}
 	walkAll(doc)
+	if pagefind != nil {
+		mainNode = pagefind
+	}
 
 	root := mainNode
 	if root == nil {
@@ -107,6 +118,10 @@ func HTML(src []byte) *model.Page {
 		case html.ElementNode:
 			switch n.DataAtom {
 			case atom.Script, atom.Style, atom.Noscript, atom.Template:
+				return
+			case atom.Nav, atom.Aside:
+				// menus and side panels inside the content region
+				collectNav(n, nil, p)
 				return
 			case atom.Div:
 				if hasClass(n, "section-index") {

@@ -10,6 +10,26 @@ base_url: https://docs.example.com
 # in code (Astro content collections). Here blog/post.md is served at /blogs/post.
 # routes:
 #   blog: /blogs
+#   # a key with :name parts is a pattern for file names
+#   "blog/posts/:year-:month-:day-:slug.md": /blog/:year/:month/:day/:slug/
+# Folders served at a route that aren't in the content root, such as another
+# repository's docs that a build step copies in. Read from a local path (a
+# checkout you make); docsbot fetches nothing. root_links: where links that
+# start with / in those pages point, when the build sends them to that repository.
+# mounts:
+#   - source: ../lumen-agent/docs
+#     route: /docs/agent/latest/
+#     skip: [index.md]
+#     root_links: https://github.com/lumen/agent/blob/main/
+#   # or a folder of a git repository at a ref: fetched (shallow, that folder only)
+#   # into cache_dir, reused for cache_ttl; check --offline uses only the cache
+#   - repo: https://github.com/lumen/alerts
+#     ref: v0.35.1
+#     path: docs
+#     route: /docs/alerting/latest/
+# Routes published by something docsbot doesn't read, such as page components
+# (Next.js app routes are found by themselves). Globs allowed.
+# known_routes: [/download/, /webtools/**]
 # Folders searched for images and downloads.
 # static_dirs: [static, public]
 # Extra folders searched for included files, after the page's folder, the content
@@ -38,6 +58,10 @@ cache_ttl: 6h     # HTTP cache, so re-runs don't re-fetch external URLs
 #     - name: lumen                  # lumen-1.4.0, lumen:1.4.0, lumen v1.4.0
 #       version: 3.2.0
 #       # oldest: 3.0.0              # default: the latest's major version, .0.0
+#   published:                       # versions the site serves when a run reads only some
+#     - route: /docs/agent/:version/ # links to another served version: info, not checked
+#       versions: [latest, "3.17", "2.55"]  # any other version in the route: broken
+#       # sitemap: https://lumen.example.com/sitemap.xml  # add the versions it lists (fetched, cached)
 
 links:
   external: true

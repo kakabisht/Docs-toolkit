@@ -5,7 +5,7 @@ description: Configure the tool.
 
 ## Options
 
-Set the options.
+Set the options. The [agent's options](/agent/2.55/options/) are documented apart.
 
 ### Advanced settings
 

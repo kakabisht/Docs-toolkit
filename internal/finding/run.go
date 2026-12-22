@@ -42,6 +42,19 @@ type Run struct {
 	Examples       *ExampleCounts `json:"examples,omitempty"`
 	MarkdownCopies *CopyCounts    `json:"markdown_copies,omitempty"`
 	URLs           []URLCheck     `json:"urls,omitempty"` // every external URL (JSON only)
+	// Fetched is what the run read from elsewhere because the configuration
+	// asks for it: a mount's folder of another repository at a commit, or
+	// the versions a sitemap lists.
+	Fetched []Fetched `json:"fetched,omitempty"`
+}
+
+// Fetched is one thing a run read from elsewhere.
+type Fetched struct {
+	For    string    `json:"for"`
+	Source string    `json:"source"`
+	Commit string    `json:"commit,omitempty"`
+	Cached bool      `json:"cached"`
+	At     time.Time `json:"at"`
 }
 
 // ExampleCounts counts the code examples validators ran on.
@@ -115,6 +128,17 @@ func (r *Run) Lines() []string {
 	}
 	if e := r.Examples; e != nil {
 		out = append(out, fmt.Sprintf("%s validated, %d left out as fragments", count(e.Validated, "code example"), e.Unvalidated))
+	}
+	for _, f := range r.Fetched {
+		how := "fetched now"
+		if f.Cached {
+			how = "from docsbot's cache, fetched " + f.At.Format("2006-01-02 15:04") + " (--no-cache fetches it again)"
+		}
+		line := f.For + ": " + f.Source
+		if f.Commit != "" {
+			line += " at " + shortSHA(f.Commit)
+		}
+		out = append(out, line+", "+how)
 	}
 	if m := r.MarkdownCopies; m != nil {
 		out = append(out, fmt.Sprintf("%s read: %d links (%d inline, %d reference-style), %d of them to .md files (%d inline, %d reference-style); %d return 404 (%d inline, %d reference-style)",

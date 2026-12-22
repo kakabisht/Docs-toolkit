@@ -58,8 +58,11 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 	// 2. sitemap, from robots.txt or the default location.
 	origin := &url.URL{Scheme: bu.Scheme, Host: bu.Host}
 	var maps []string
+	s.Robots = &model.Robots{Location: origin.String() + "/robots.txt"}
 	if r := c.Get(ctx, origin.String()+"/robots.txt"); r.OK() {
 		maps = parse.RobotsSitemaps(r.Body)
+		s.Robots.Found = true
+		s.Robots.Directives, s.Robots.Sitemaps = parse.RobotsCounts(r.Body)
 	}
 	if len(maps) == 0 {
 		maps = []string{origin.String() + "/sitemap.xml"}
@@ -213,7 +216,7 @@ const (
 // links from nested indexes are made absolute, since they resolve from their
 // own file and the caller resolves Links from Location.
 func followLLMSTxt(ctx context.Context, c *fetch.Client, loc string, body []byte) model.LLMSTxt {
-	lt := model.LLMSTxt{Location: loc, Found: true, Size: len(body)}
+	lt := model.LLMSTxt{Location: loc, Found: true, Size: len(body), Text: string(body)}
 	type file struct {
 		loc   string
 		body  []byte
@@ -370,6 +373,10 @@ func mergeHTMLTwin(md, h *model.Page) {
 		md.Title = h.Title
 	}
 	md.HTMLTitle = h.HTMLTitle
+	md.HTMLCode = h.CodeBlocks
+	if md.Canonical == "" {
+		md.Canonical = h.Canonical
+	}
 	if md.Description == "" {
 		md.Description = h.Description
 	}

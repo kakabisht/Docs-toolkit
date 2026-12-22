@@ -67,6 +67,15 @@ type LocalOptions struct {
 	// LinkCacheFile is the project's link checker cache, relative to the
 	// repository root, when it isn't at a usual path (links.cache_file).
 	LinkCacheFile string
+	// Mounts are folders, such as another repository's docs, that the site
+	// serves at a route (mounts).
+	Mounts []Mount
+	// KnownRoutes are routes, or globs of routes, that the site publishes
+	// from something docsbot doesn't read (known_routes).
+	KnownRoutes []string
+	// Published are the versions of the docs the site serves
+	// (versions.published).
+	Published []PublishedVersions
 }
 
 var skipDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, ".next": true, ".docusaurus": true, "build": true, "dist": true, "public": true, "resources": true, "_site": true, "site": true}
@@ -104,6 +113,11 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 	if s.Content == "" && s.Generator == "hugo" {
 		s.Content = hugo.contentRoot(root)
 	}
+	if s.Content == "" && s.Generator == "nextjs" {
+		// a Next.js site loads Markdown from folders its own code names, at
+		// their paths (docs/x.md at /docs/x)
+		s.Content = "."
+	}
 	if s.Content == "" {
 		s.Content = detectContent(root)
 	}
@@ -111,6 +125,7 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 	// Hugo module mounts decide where each content file is published
 	mounts := hugo.contentMounts(s.Content)
 	s.rewrites, s.includeDirs, s.relativeURL = opt.Rewrites, opt.IncludeDirs, opt.RelativeURL
+	s.known, s.patterns = opt.KnownRoutes, routePatterns(opt.Routes)
 	if s.Generator == "hugo" {
 		s.docsy = hugo.Docsy
 		s.docsyFull = hugo.Docsy && !hugo.SidebarCompact
@@ -168,6 +183,9 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 			if p != root && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) && !isUnder(rel, s.Content) && !isStatic(rel, s.Static) {
 				return filepath.SkipDir
 			}
+			if p != root && (d.Name() == "node_modules" || d.Name() == ".git" || (s.Generator == "nextjs" && d.Name() == ".next")) {
+				return filepath.SkipDir
+			}
 			if p != root {
 				s.dirs[strings.ToLower(rel)] = rel
 			}
@@ -210,6 +228,9 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		if !pageExts[ext] || rel == "SUMMARY.md" { // mdBook/GitBook navigation, not a page
 			return nil
 		}
+		if s.Generator == "nextjs" && s.Content == "." && nextSkip(rel) {
+			return nil
+		}
 		excluded := !keep(rel, opt.Include, opt.Exclude)
 		if !excluded && opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages {
 			return filepath.SkipAll
@@ -244,7 +265,7 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 			pg.Aliases = append(pg.Aliases, routes[1:]...)
 		}
 		if fm.URL == "" {
-			pg.Key = applyRoutes(pg.Key, opt.Routes)
+			pg.Key = s.routed(rel, pg.Key, opt.Routes)
 		}
 		s.addPage(pg, contentAbs)
 		return nil
@@ -253,7 +274,13 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		return nil, err
 	}
 	if s.Generator == "hugo" && only == "" {
-		s.readOutsideMounts(hugo.outsideMounts(s.Content), opt, contentAbs)
+		s.readOutsideMounts(hugoOutside(hugo.outsideMounts(s.Content)), opt, contentAbs, "Hugo mounts")
+	}
+	if len(opt.Mounts) > 0 {
+		s.readOutsideMounts(s.configuredMounts(opt.Mounts), opt, contentAbs, "mounts")
+	}
+	if s.Generator == "nextjs" {
+		s.addRouteTargets(appRoutes(root))
 	}
 	s.Duplicates = dedupeKeys(s.Pages)
 	var dates map[string]int64
@@ -268,10 +295,12 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		}
 	}
 	s.index()
+	s.setPublished(opt.Published)
 	if s.docsy {
 		s.docsyLists()
 	}
 	s.LLMSTxt = s.localLLMSTxt()
+	s.Robots = s.localRobots()
 	s.Versions = opt.Versions
 	if n := s.versionNote(); n != "" {
 		s.Notes = append(s.Notes, n)
@@ -302,7 +331,7 @@ func (s *Site) addTarget(b []byte, ext, rel, repoPath, why string, mounts []cont
 		pg.Aliases = append(pg.Aliases, rs[1:]...)
 	}
 	if fm.URL == "" {
-		pg.Key = applyRoutes(pg.Key, routes)
+		pg.Key = s.routed(rel, pg.Key, routes)
 	}
 	if s.Base != nil {
 		u := *s.Base
@@ -348,28 +377,35 @@ func (s *Site) addPage(pg *model.Page, contentAbs string) {
 	s.Pages = append(s.Pages, pg)
 }
 
-// readOutsideMounts reads the pages Hugo mounts from folders outside the
-// content root, such as pages a build step copies into tmp/, and publishes
-// each at its mount's target. A mount whose folder doesn't exist is noted,
-// and links into the route it would publish are not checked.
-func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAbs string) {
+// readOutsideMounts reads the pages mounted from folders outside the
+// content root, such as pages a build step copies into tmp/ (Hugo) or
+// another repository's docs (mounts), and publishes each at its mount's
+// route. A mount whose folder doesn't exist is noted, and links into the
+// route it would publish are not checked. what names the mounts in the note.
+func (s *Site) readOutsideMounts(mounts []outsideMount, opt LocalOptions, contentAbs, what string) {
 	taken := map[string]bool{}
 	for _, p := range s.Pages {
 		taken[p.Key] = true
 	}
 	var missing []string
 	for _, m := range mounts {
-		t, _ := targetRel(m.Target)
-		abs := filepath.Join(s.Root, filepath.FromSlash(m.Source))
+		t := m.route
+		abs := filepath.Join(s.Root, filepath.FromSlash(m.source))
+		if filepath.IsAbs(filepath.FromSlash(m.source)) {
+			abs = filepath.FromSlash(m.source)
+		}
+		if m.dir != "" {
+			abs = m.dir
+		}
 		fi, err := os.Stat(abs)
 		if err != nil {
-			missing = append(missing, m.Source)
+			missing = append(missing, m.source)
 			if r := routeOf(t); r != "/" {
 				s.unbuilt = append(s.unbuilt, r)
 			}
 			continue
 		}
-		s.routeMounts = append(s.routeMounts, routeMount{route: "/" + t, src: m.Source})
+		s.routeMounts = append(s.routeMounts, routeMount{route: "/" + t, src: m.source})
 		add := func(file, rel, repoPath string) {
 			ext := strings.ToLower(path.Ext(file))
 			excluded := !keep(rel, opt.Include, opt.Exclude)
@@ -394,7 +430,7 @@ func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAb
 			pg.Path, pg.RepoPath, pg.Source = rel, repoPath, "local"
 			pg.Key = localRoute(rel, fm, s.Generator)
 			if fm.URL == "" {
-				pg.Key = applyRoutes(pg.Key, opt.Routes)
+				pg.Key = s.routed(rel, pg.Key, opt.Routes)
 			}
 			if taken[pg.Key] {
 				return // a file in the content root publishes this route
@@ -403,9 +439,10 @@ func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAb
 			s.addPage(pg, contentAbs)
 		}
 		if !fi.IsDir() {
-			add(abs, t, m.Source)
+			add(abs, t, m.source)
 			continue
 		}
+		outside := m.dir != "" || strings.HasPrefix(m.source, "../") || filepath.IsAbs(filepath.FromSlash(m.source))
 		_ = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
@@ -417,21 +454,68 @@ func (s *Site) readOutsideMounts(mounts []hugoMount, opt LocalOptions, contentAb
 				}
 				return nil
 			}
+			within, _ := filepath.Rel(abs, p)
+			within = filepath.ToSlash(within)
+			if m.allow != nil && !m.allow(within) {
+				return nil
+			}
+			if outside {
+				// the repository walk doesn't see these: record them for images and other assets
+				rp := path.Join(m.source, within)
+				s.files[strings.ToLower(rp)] = rp
+			}
 			if strings.HasPrefix(name, "_") && !IsIndexFile(name) {
 				return nil
 			}
-			within, _ := filepath.Rel(abs, p)
-			within = filepath.ToSlash(within)
-			if !hugoFilesAllow(within, m.Files) {
-				return nil
-			}
-			add(p, path.Join(t, within), path.Join(m.Source, within))
+			add(p, path.Join(t, within), path.Join(m.source, within))
 			return nil
 		})
 	}
 	if len(missing) > 0 {
-		s.Notes = append(s.Notes, fmt.Sprintf("%d Hugo mounts publish folders that don't exist yet (%s): a build step creates them. Their pages aren't checked and links into them aren't checked either; run the site's build step first to include them.", len(missing), listFew(missing, 3)))
+		s.Notes = append(s.Notes, fmt.Sprintf("%d %s publish folders that don't exist yet (%s): a build step creates them. Their pages aren't checked and links into them aren't checked either; run the site's build step first to include them.", len(missing), what, listFew(missing, 3)))
 	}
+}
+
+// hugoOutside turns Hugo's mounts of folders outside the content root into
+// outsideMounts.
+func hugoOutside(ms []hugoMount) []outsideMount {
+	var out []outsideMount
+	for _, m := range ms {
+		t, _ := targetRel(m.Target)
+		files := m.Files
+		out = append(out, outsideMount{source: m.Source, route: t, allow: func(w string) bool { return hugoFilesAllow(w, files) }})
+	}
+	return out
+}
+
+// configuredMounts turns the mounts setting into outsideMounts, and records
+// where their links starting with / point.
+func (s *Site) configuredMounts(ms []Mount) []outsideMount {
+	var out []outsideMount
+	for _, m := range ms {
+		src := filepath.ToSlash(filepath.Clean(filepath.FromSlash(m.Source)))
+		if !filepath.IsAbs(m.Source) {
+			src = path.Clean(filepath.ToSlash(m.Source))
+		}
+		skip := m.Skip
+		route := strings.Trim(RouteKey(m.Route), "/")
+		dir := ""
+		if m.Label != "" {
+			src, dir = path.Clean(m.Label), m.Source
+		}
+		out = append(out, outsideMount{source: src, dir: dir, route: route, allow: func(w string) bool {
+			for _, g := range skip {
+				if Match(g, w) {
+					return false
+				}
+			}
+			return true
+		}})
+		if m.RootLinks != "" {
+			s.rootLinks = append(s.rootLinks, rootLink{route: RouteKey("/" + route), base: m.RootLinks})
+		}
+	}
+	return out
 }
 
 // listFew joins up to n items and says how many more there are.
@@ -544,11 +628,24 @@ func isStatic(rel string, dirs []string) bool {
 	return false
 }
 
+// routed is the route of the file at content-relative rel, whose route by
+// the generator's rules is key: a routes pattern it matches decides, then
+// the routes folder it is in.
+func (s *Site) routed(rel, key string, routes map[string]string) string {
+	if k, ok := patternRoute(rel, s.patterns); ok {
+		return k
+	}
+	return applyRoutes(key, routes)
+}
+
 // applyRoutes moves a page under the published path of its content folder,
 // using the longest matching folder in routes.
 func applyRoutes(key string, routes map[string]string) string {
 	best, to := "", ""
 	for from, t := range routes {
+		if patternVar.MatchString(from) {
+			continue // a pattern, applied to file paths by routed
+		}
 		f := "/" + strings.ToLower(strings.Trim(filepath.ToSlash(from), "/"))
 		if f != "/" && len(f) > len(best) && (key == f || strings.HasPrefix(key, f+"/")) {
 			best, to = f, t
@@ -721,7 +818,7 @@ func (s *Site) localLLMSTxt() model.LLMSTxt {
 		if err != nil {
 			continue
 		}
-		return model.LLMSTxt{Location: actual, Found: true, Size: len(b), Links: parse.LLMSTxtLinks(b)}
+		return model.LLMSTxt{Location: actual, Found: true, Size: len(b), Links: parse.LLMSTxtLinks(b), Text: string(b)}
 	}
 	return model.LLMSTxt{Location: "the content root or static folders"}
 }
@@ -739,6 +836,7 @@ func detectGenerator(root string) string {
 		{"antora", []string{"antora.yml", "antora-playbook.yml"}},
 		{"astro", []string{"astro.config.mjs", "astro.config.ts"}},
 		{"mintlify", []string{"mint.json", "docs.json"}},
+		{"nextjs", []string{"next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs"}},
 		{"jekyll", []string{"_config.yml"}},
 	}
 	for _, c := range checks {

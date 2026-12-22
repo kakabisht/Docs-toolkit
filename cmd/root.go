@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -30,6 +31,8 @@ import (
 var Version = "dev"
 
 func init() {
+	// Go's HTTP/2 client logs some server mistakes that don't change a result
+	log.SetOutput(fetch.QuietWriter(os.Stderr))
 	info, _ := debug.ReadBuildInfo()
 	Version = buildVersion(Version, info)
 }
@@ -209,8 +212,28 @@ func loadConfig(sources ...string) (config.Config, error) {
 			return cfg, fmt.Errorf("config: links.redirects[%d]: %q is not a rule such as \"/docs/latest/* /docs/2.23/:splat 302\"", i, r)
 		}
 	}
-	if len(cfg.Versions.Current) > 0 && len(cfg.Versions.Folders) == 0 {
+	if len(cfg.Versions.Current) > 0 && len(cfg.Versions.Folders) == 0 && len(cfg.Versions.Published) == 0 {
 		return cfg, fmt.Errorf("config: versions.current needs versions.folders, the folders that hold one version each (such as docs/v2/*)")
+	}
+	for i, p := range cfg.Versions.Published {
+		if !strings.Contains(p.Route, "/:version") {
+			return cfg, fmt.Errorf("config: versions.published[%d]: route %q needs a :version part, such as /docs/agent/:version/", i, p.Route)
+		}
+	}
+	for i, m := range cfg.Mounts {
+		switch {
+		case m.Route == "":
+			return cfg, fmt.Errorf("config: mounts[%d]: give the route the folder is served at", i)
+		case (m.Source == "") == (m.Repo == ""):
+			return cfg, fmt.Errorf("config: mounts[%d]: give either source (a local folder) or repo, ref and path (a folder docsbot fetches)", i)
+		case m.Repo != "" && m.Ref == "":
+			return cfg, fmt.Errorf("config: mounts[%d]: give the ref the site builds from (a branch, tag or commit)", i)
+		}
+	}
+	for i, p := range cfg.Versions.Published {
+		if p.Sitemap != "" && !isURL(p.Sitemap) {
+			return cfg, fmt.Errorf("config: versions.published[%d]: sitemap %q is not an http(s) URL", i, p.Sitemap)
+		}
 	}
 	for i, p := range cfg.Versions.Latest {
 		if _, err := check.NewRelease(p.Name, p.Version, p.Oldest); err != nil {
@@ -253,7 +276,10 @@ func isURL(s string) bool {
 func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, source string) (*crawl.Site, error) {
 	start := time.Now()
 	var s *crawl.Site
-	var err error
+	cfg, fetched, err := resolveRemote(ctx, cfg, client)
+	if err != nil {
+		return nil, &exitError{code: ExitError, msg: "error: " + err.Error()}
+	}
 	if isURL(source) {
 		progress("discovering pages on %s", source)
 		s, err = crawl.LoadLive(ctx, client, source, crawl.LiveOptions{
@@ -267,6 +293,12 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 	if err != nil {
 		return nil, err
 	}
+	if s.Mode == crawl.Live && (len(cfg.Versions.Folders) > 0 || len(cfg.Versions.Published) > 0) {
+		// versions.folders and versions.published routes, as URL paths
+		s.Versions = crawl.LiveVersions(cfg.Versions.Folders, cfg.Versions.Current, published(cfg.Versions.Published))
+	}
+	s.EntryPages = cfg.Check.EntryPages
+	s.Fetched = fetched
 	if len(s.Pages) == 0 {
 		if s.Mode == crawl.Local {
 			return nil, fmt.Errorf("no pages found in %s (looked in content root %q for .md, .mdx, .html and .adoc files); set the folder with --content-dir or content_dir", source, s.Content)
@@ -314,7 +346,29 @@ func localOptions(cfg config.Config) crawl.LocalOptions {
 		Versions:        crawl.NewVersions(cfg.Versions.Folders, cfg.Versions.Current),
 		Redirects:       cfg.Links.Redirects,
 		LinkCacheFile:   cfg.Links.CacheFile,
+		Mounts:          mounts(cfg.Mounts),
+		KnownRoutes:     cfg.KnownRoutes,
+		Published:       published(cfg.Versions.Published),
 	}
+}
+
+func mounts(ms []config.MountConfig) []crawl.Mount {
+	var out []crawl.Mount
+	for _, m := range ms {
+		if m.Repo != "" {
+			continue // not fetched (resolveRemote): there is no folder to read
+		}
+		out = append(out, crawl.Mount{Source: m.Source, Route: m.Route, Skip: m.Skip, RootLinks: m.RootLinks, Label: m.Label})
+	}
+	return out
+}
+
+func published(ps []config.PublishedVersions) []crawl.PublishedVersions {
+	var out []crawl.PublishedVersions
+	for _, p := range ps {
+		out = append(out, crawl.PublishedVersions{Route: p.Route, Names: p.Versions})
+	}
+	return out
 }
 
 func progress(format string, a ...any) {

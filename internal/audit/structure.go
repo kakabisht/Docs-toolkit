@@ -726,9 +726,10 @@ func (a *auditor) urls() {
 					route = p.URL[i+3+j:]
 				}
 			}
-		} else if p.Path != "" {
-			// local: the source path shows case and separators the route key lowercases away
-			route = "/" + strings.TrimSuffix(p.Path, pathExt(p.Path))
+		} else if src := "/" + strings.TrimSuffix(p.Path, pathExt(p.Path)); p.Path != "" && crawl.RouteKey(src) == p.Key {
+			// local: the source path shows case and separators the route key
+			// lowercases away, when the page is published at it
+			route = src
 		}
 		var probs []string
 		if urlUpper.MatchString(route) {
@@ -749,7 +750,7 @@ func (a *auditor) urls() {
 		if n := strings.Count(strings.Trim(route, "/"), "/") + 1; n > 5 {
 			probs = append(probs, fmt.Sprintf("%d segments", n))
 		}
-		if urlDate.MatchString(route) {
+		if urlDate.MatchString(route) && !dated(route) {
 			probs = append(probs, "a date")
 		}
 		if len(probs) == 0 {
@@ -760,6 +761,20 @@ func (a *auditor) urls() {
 	}
 	d.Score = share(ok, len(a.pages))
 	d.Summary = fmt.Sprintf("%s URLs are clean", pct(ok, len(a.pages)))
+}
+
+// datedSections are sections whose URLs carry a date by convention.
+var datedSections = map[string]bool{"blog": true, "blogs": true, "news": true, "posts": true, "releases": true,
+	"changelog": true, "announcements": true, "updates": true, "articles": true}
+
+// dated reports a URL in a section whose posts are dated, such as a blog.
+func dated(route string) bool {
+	for _, sg := range strings.Split(strings.ToLower(route), "/") {
+		if datedSections[sg] {
+			return true
+		}
+	}
+	return false
 }
 
 func pathExt(p string) string {

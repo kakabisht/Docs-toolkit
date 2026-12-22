@@ -1,6 +1,11 @@
 package crawl
 
-import "testing"
+import (
+	"net/url"
+	"testing"
+
+	"github.com/kakabisht/Docs-toolkit/internal/model"
+)
 
 func TestVersionOf(t *testing.T) {
 	v := NewVersions([]string{"docs/v1/*", "docs/v2/*"}, []string{"_dev", "2.23"})
@@ -57,5 +62,29 @@ func TestPublishedLeavesOutOldVersions(t *testing.T) {
 	// links still resolve to the old version
 	if tg := pub.Resolve(pageAt(t, s, "content/docs/v2/2.23/_index.md"), "/docs/2.22/"); !tg.Exists {
 		t.Error("a link to an old version no longer resolves")
+	}
+}
+
+// On a live site a page's version is read from its URL path, and the routes
+// of versions.published can stand for version folders.
+func TestLiveVersionOf(t *testing.T) {
+	s := &Site{Mode: Live}
+	s.Base, _ = url.Parse("https://lumen.example.com/")
+	s.Versions = LiveVersions(nil, []string{"latest"}, []PublishedVersions{{Route: "/docs/agent/:version/"}})
+	for u, want := range map[string]string{
+		"https://lumen.example.com/docs/agent/latest/install/": "latest",
+		"https://lumen.example.com/docs/agent/3.17/install/":   "3.17",
+		"https://lumen.example.com/docs/guides/install/":       "",
+	} {
+		v, ok := s.VersionOf(&model.Page{URL: u, FinalURL: u})
+		if v.Name != want || ok != (want != "") {
+			t.Errorf("%s: %+v %v, want %q", u, v, ok, want)
+		}
+		if ok && v.Within != "install" {
+			t.Errorf("%s: within %q", u, v.Within)
+		}
+		if ok && v.Current != (want == "latest") {
+			t.Errorf("%s: current %v", u, v.Current)
+		}
 	}
 }

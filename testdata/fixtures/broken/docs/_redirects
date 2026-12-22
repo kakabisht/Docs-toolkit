@@ -1,0 +1,5 @@
+# Redirect rules for the broken fixture
+/old-install/  /guide/install/  301
+/setup/        /guide/setup/    301
+/orphan/       /guide/install/  301!
+/legacy/*      /guide/:splat    301

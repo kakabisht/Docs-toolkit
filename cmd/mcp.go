@@ -101,6 +101,12 @@ external URLs, and agent_ready with afdocs runs npx afdocs.`,
 				if err != nil {
 					return err
 				}
+				// mounts with repo and versions from a sitemap: fetched only
+				// with --network, read once here for every call
+				cfg.Offline = !network
+				if cfg, _, err = resolveRemote(cmd.Context(), cfg, newClient(cfg)); err != nil {
+					return &exitError{code: ExitError, msg: "error: " + err.Error()}
+				}
 				s, err := localRepo(cmd, cfg, source)
 				if err != nil {
 					return err
