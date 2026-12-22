@@ -1,9 +1,28 @@
 ---
 title: Changelog
-description: What changed in each docsbot release, from v0.5.1 back to v0.4.0.
+description: What changed in each docsbot release, from v0.6.1 back to v0.4.0.
 ---
 
 # Changelog
+
+## v0.6.1
+
+Release and security changes only. docsbot reports the same findings as v0.6.0.
+
+### Added
+
+- **SBOMs and provenance in releases.** Each release archive comes with an SPDX SBOM
+  (`<archive>.sbom.json`). The release also has artifact attestations for every file in
+  `checksums.txt`, a Sigstore bundle (`docsbot.sigstore.json`) and an in-toto provenance
+  record (`provenance.intoto.jsonl`). Check an archive with
+  `gh attestation verify <archive> --repo kakabisht/Docs-toolkit`.
+- **Fuzz tests for the parsers.** `internal/parse` has fuzz tests for Markdown, AsciiDoc,
+  HTML and front matter. They check that parsing doesn't panic, gives the same page for the
+  same input, and reports lines that exist in the source.
+
+### Changed
+
+- `SECURITY.md` says how quickly we respond to a vulnerability report.
 
 ## v0.6.0
 
