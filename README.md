@@ -28,9 +28,12 @@ and helps with the jobs that otherwise take a script per project:
 
 ## Security
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/kakabisht/Docs-toolkit/badge)](https://scorecard.dev/viewer/?uri=github.com/kakabisht/Docs-toolkit)
+
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md). Tagged releases
-include GitHub artifact attestations for the files listed in `checksums.txt`. Verify a
-downloaded release archive with:
+include GitHub artifact attestations for the files listed in `checksums.txt`, plus a
+Sigstore bundle and in-toto provenance asset for Scorecard. Verify a downloaded release
+archive with:
 
 ```bash
 gh attestation verify PATH_TO_RELEASE_ARCHIVE --repo kakabisht/Docs-toolkit
