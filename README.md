@@ -26,6 +26,19 @@ and helps with the jobs that otherwise take a script per project:
 [Check rules](docs/reference/rules.md) ·
 [Contributing](CONTRIBUTING.md)
 
+## Security
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md). Tagged releases
+include GitHub artifact attestations for the files listed in `checksums.txt`. Verify a
+downloaded release archive with:
+
+```bash
+gh attestation verify PATH_TO_RELEASE_ARCHIVE --repo kakabisht/Docs-toolkit
+```
+
+The [OpenSSF Best Practices assessment](https://www.bestpractices.dev/en/projects/18457)
+for Docs-toolkit is in progress.
+
 It is a working tool, not a finished one. Scores are indicators from fixed rules, not
 measurements of reader success, and the defaults are starting values
 ([D9](docs/decisions.md#d9-audit-thresholds-and-weights-starting-values)).
