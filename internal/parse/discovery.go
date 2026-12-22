@@ -51,6 +51,29 @@ func Sitemap(src []byte) (pages, sitemaps []string) {
 }
 
 // RobotsSitemaps returns Sitemap: entries from robots.txt.
+// RobotsCounts counts a robots.txt file's directives (User-agent, Allow,
+// Disallow and the like) and its Sitemap lines. A file that is an HTML page
+// (a site's 404 page served at /robots.txt) has none.
+func RobotsCounts(src []byte) (directives, sitemaps int) {
+	for _, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSpace(line)
+		if i := strings.Index(line, "#"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		k, _, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "sitemap":
+			sitemaps++
+		case "user-agent", "allow", "disallow", "crawl-delay", "host", "content-signal", "noindex", "request-rate", "visit-time", "clean-param":
+			directives++
+		}
+	}
+	return directives, sitemaps
+}
+
 func RobotsSitemaps(src []byte) []string {
 	var out []string
 	for _, line := range strings.Split(string(src), "\n") {

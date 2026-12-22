@@ -5,6 +5,7 @@ package graph
 import (
 	"path"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
@@ -171,6 +172,10 @@ func hierarchyEdges(s *crawl.Site) []Edge {
 	return out
 }
 
+// pickEntry is the page readers start from: the live start URL, the page at
+// /, where / or /docs/ redirects, a configured entry page, or the index
+// nearest the top. With none of these, there is no entry page: the route
+// that happens to be shortest says nothing about where readers start.
 func pickEntry(g *Graph, s *crawl.Site) string {
 	if s.Mode == crawl.Live && s.Base != nil {
 		k := crawl.NormalizeURL(s.Base)
@@ -181,14 +186,41 @@ func pickEntry(g *Graph, s *crawl.Site) string {
 	if g.Node("/") != nil {
 		return "/"
 	}
-	// fall back to the shortest key
-	best := ""
-	for _, n := range g.Nodes {
-		if best == "" || len(n.Key) < len(best) {
-			best = n.Key
+	if s.Mode == crawl.Local {
+		from := &model.Page{Key: "/"}
+		for _, start := range []string{"/", "/docs/"} {
+			if t := s.Resolve(from, start); t.Page != nil && g.Node(t.Page.Key) != nil {
+				return t.Page.Key
+			}
 		}
 	}
-	return best
+	for _, e := range s.EntryPages {
+		if k := crawl.RouteKey(e); g.Node(k) != nil {
+			return k
+		}
+	}
+	best := ""
+	for _, p := range s.Pages {
+		if p.Path == "" || !crawl.IsIndexFile(p.Path) || g.Node(p.Key) == nil {
+			continue
+		}
+		if best == "" || depth(p.Key) < depth(best) || (depth(p.Key) == depth(best) && p.Key < best) {
+			best = p.Key
+		}
+	}
+	if best != "" && depth(best) <= 1 {
+		return best
+	}
+	return ""
+}
+
+// depth is the number of segments in a route: 0 for /, 1 for /docs.
+func depth(key string) int {
+	k := strings.Trim(key, "/")
+	if k == "" {
+		return 0
+	}
+	return strings.Count(k, "/") + 1
 }
 
 // Analyze computes in/out degree, click depth and PageRank.

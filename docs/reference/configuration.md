@@ -28,8 +28,10 @@ Durations use Go syntax: `100ms`, `20s`, `5m`, `6h`.
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `base_url` | string | | live site for a local repo. Absolute links to it count as internal, and `agent-ready check` runs AFDocs against it. Flag: `--base-url` |
-| `content_dir` | string | auto-detect | content root inside the repo. On Hugo sites: the source of the module mount whose target is `content` (for the default language), then `contentDir`, the default language's `contentDir`, `content/<default language>` and `content`. On other sites: the first of `content/en`, `content`, `src/content`, `docs` … that holds pages. Flag: `--content-dir` |
-| `routes` | map | none | published path of a folder in the content root, for generators that set routes in code, such as Astro content collections: `blog: /blogs` serves `blog/post.md` at `/blogs/post`. The longest matching folder wins; a page with `url` front matter keeps it |
+| `content_dir` | string | auto-detect | content root inside the repo. On Hugo sites: the source of the module mount whose target is `content` (for the default language), then `contentDir`, the default language's `contentDir`, `content/<default language>` and `content`. On Next.js sites (a `next.config.*` file): the repository root, so `docs/x.md` is served at `/docs/x`. On other sites: the first of `content/en`, `content`, `src/content`, `docs` … that holds pages. Flag: `--content-dir` |
+| `routes` | map | none | published path of a folder in the content root, for generators that set routes in code, such as Astro content collections: `blog: /blogs` serves `blog/post.md` at `/blogs/post`. The longest matching folder wins; a page with `url` front matter keeps it. A key with `:name` parts is a pattern for file paths instead, and the value uses the same names: `"blog/posts/:year-:month-:day-:slug.md": /blog/:year/:month/:day/:slug/` serves `blog/posts/2024-05-01-launch.md` at `/blog/2024/05/01/launch/`. Patterns are tried before folders |
+| `mounts` | list | | folders the site serves at a route that aren't in the content root, such as another repository's docs that a build step copies in. See [Mounts](#mounts) |
+| `known_routes` | list | | routes the site publishes from something docsbot doesn't read, such as page components: `[/download/, /webtools/**]`. Links to them aren't broken. Next.js app routes are found without it |
 | `static_dirs` | list | | extra folders searched for images and downloads, for example `[static, public]` |
 | `include_dirs` | list | | extra folders, relative to the repo root, searched for included files. See [Includes](#includes) |
 | `include_shortcodes` | map | | project shortcodes that wrap an include, to the file they include. See [Includes](#includes) |
@@ -47,6 +49,61 @@ Durations use Go syntax: `100ms`, `20s`, `5m`, `6h`.
 | `user_agent` | string | `docsbot/<version> (+docs link checker)` | User-Agent header for HTTP requests. The default names the version you run |
 | `cache_dir` | string | `<user cache dir>/docsbot` | HTTP cache folder |
 | `cache_ttl` | duration | `6h` | how long cached responses are reused. Flag: `--no-cache` turns the cache off |
+
+## Mounts
+
+A site may serve folders that aren't in its content root: prometheus.io, for example, copies
+the `docs/` folder of two other repositories to `/docs/prometheus/latest/` and
+`/docs/alerting/latest/` when it builds. Without them, every link into those routes is
+broken. `mounts` publishes each folder's pages at its route. The folder is either a local
+path, a checkout you make, or a folder of a git repository at a ref, which docsbot fetches.
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `source` | string | the folder, relative to the repository root or absolute: `../lumen-agent/docs` |
+| `repo` | string | instead of `source`: a git repository, as an `https://`, `ssh://` or `file://` URL or `git@host:owner/repo` |
+| `ref` | string | with `repo`: the branch, tag or commit the site builds from: `v3.2.0` |
+| `path` | string | with `repo`: the folder in the repository: `docs`. Default: all of it |
+| `route` | string | where its files are published: `/docs/agent/latest/` |
+| `skip` | list | globs, relative to `source`, of files the build leaves out: `[index.md]` |
+| `root_links` | string | where a link that starts with `/` in these pages points, when the build sends such links to the file in the other repository: `https://github.com/lumen/agent/blob/main/`. Such links are then external |
+
+```yaml
+mounts:
+  - source: ../lumen-agent/docs
+    route: /docs/agent/latest/
+    skip: [index.md]
+    root_links: https://github.com/lumen/agent/blob/main/
+  - repo: https://github.com/lumen/alerts
+    ref: v0.35.1
+    path: docs
+    route: /docs/alerting/latest/
+```
+
+**Mounts with `repo`.** docsbot fetches only that folder, at that ref, with a shallow git
+fetch (`git` must be installed), into `cache_dir`. The next run within `cache_ttl` uses the
+cache; `--no-cache` fetches it again, which a branch needs to pick up new commits.
+`check --offline`, and `mcp serve` without `--network`, never fetch: they use the cache,
+and stop with an error when the folder isn't there. git never asks for a password, so a
+private repository fails rather than waiting; it uses the credentials git already has.
+Findings name the files by repository, ref and path
+(`github.com/lumen/alerts@v0.35.1/docs/config.md`), and the run summary gives the commit
+each folder was read at and whether it came from the cache.
+
+A page of the content root at the same route wins. Images and other files in the folder
+resolve as the site serves them. A mount whose folder doesn't exist is noted in the run
+summary, and links into its route aren't checked. Findings on mounted pages name the file
+by its path from the repository root (`../lumen-agent/docs/config.md`), or its absolute
+path for an absolute `source`.
+
+**Next.js sites.** A site with a `next.config.*` file is read from the repository root.
+Markdown files at the top of the repository (`README.md`, `CONTRIBUTING.md` and guides for
+contributors), a `README.md` in any folder, and Markdown under `src`, `app`, `pages`,
+`components`, `lib`, `scripts` and `public` aren't pages: the site's code imports them or
+GitHub shows them. The routes its page components publish (`app/**/page.tsx`,
+`src/app/**/page.tsx`, `pages/**`) are link targets; route groups (`(marketing)`) add
+nothing to the route, `_private` folders are left out, and a route with a `[segment]` takes
+it from data, so it is left to the pages that fill it in.
 
 ## links
 
@@ -155,7 +212,7 @@ findings are `info`. Text from includes doesn't count as duplication in `audit` 
 | `check.rules` | map | | rule ID to severity (`error`, `warning`, `info`, `off`). See the [rules reference](rules.md). Flag: `--rule` |
 | `check.schema` | string | | JSON Schema (in JSON or YAML) that front matter must match |
 | `check.todo_patterns` | list of regex | `TODO`, `FIXME`, `TBD`, `XXX`, `lorem ipsum`, `[PLACEHOLDER]`, `[INSERT …]` | patterns for `content-todo`. Replaces the defaults. Code blocks are not searched |
-| `check.entry_pages` | list | | page routes allowed to have no inbound links, for example `[/]` |
+| `check.entry_pages` | list | | page routes allowed to have no inbound links, for example `[/]`. The graph, `audit` and `agent-ready check` also start click depth from the first that exists when the site has no page at `/` and `/` doesn't redirect to one |
 | `check.renames` | string | | rename map file (old and new component names by kind) for the `deprecated-name` rule, relative to the config file. Build it with `docsbot renames build`. Flag: `--renames` |
 | `check.code_validators` | list | | commands that validate code examples, for the `code-example-invalid` rule. They run only with `--validate-examples`. See below |
 | `check.repo_docs` | list | `[README.md, CONTRIBUTING.md, AGENTS.md]` | files at the repository root that describe the repository. On a run of the whole repository, their links within the repository are checked as GitHub shows them, and the paths they name in inline code must exist (`path-missing`). Their external links aren't fetched. A file that is also a page of the site is checked as a page. `[]` turns this off |
@@ -283,6 +340,7 @@ For a site that keeps a copy of its docs for each version, such as `docs/v2/2.23
 | `versions.folders` | list | | globs, relative to the content root, of the folders that each hold one version: `[docs/v1/*, docs/v2/*]`. A version is named after its folder |
 | `versions.current` | list | every version | the versions readers use now, by folder name: `[_dev, "2.23"]`. Needs `folders` |
 | `versions.latest` | list | | the latest release of each product the examples install or run, for `version-outdated`: entries of `name`, `version` and `oldest` |
+| `versions.published` | list | | the versions the site serves, when a run reads only some: entries of `route`, with a `:version` part, and `versions`. See below |
 
 With `folders`:
 
@@ -313,6 +371,40 @@ versions:
       version: 3.2.0
 ```
 
+**`versions.published`.** A site may serve many versions of a set of docs while the
+repository, or the run, holds one: prometheus.io serves `/docs/prometheus/3.17/`,
+`/docs/prometheus/2.55/` and others, built from another repository. For a link to a route
+under `route` in a version no page of the run is in:
+
+- a version in `versions` is served, but not read: `link-other-version` (info);
+- any other version is no longer served: `link-missing-file`, and the message names the
+  version and the ones that are served.
+
+```yaml
+versions:
+  published:
+    - route: /docs/agent/:version/
+      versions: [latest, "3.17", "3.16", "2.55"]
+```
+
+`sitemap` reads the versions from the site's sitemap instead, or as well: the version part of
+every URL it lists under `route`, following a sitemap index on the same host. It is fetched
+and cached as a mount with `repo` is. A site may serve versions its sitemap leaves out, as
+prometheus.io does, so list those in `versions` too: a link to a version in neither is
+reported as broken.
+
+```yaml
+versions:
+  published:
+    - route: /docs/agent/:version/
+      sitemap: https://lumen.example.com/sitemap.xml
+      versions: ["2.55"]   # served, but not in the sitemap
+```
+
+On a live site, `versions.folders` and the routes of `versions.published` are matched
+against URL paths (`docs/agent/*`), so the copies of a page in each version are grouped as
+they are for a repository, and `current` works the same way. A live run doesn't need
+`folders` for `current` when `published` is set.
 ## audit
 
 Settings for `audit` (structure and findability) and `agent-ready check`.
@@ -378,6 +470,11 @@ Set a weight to `0` to leave a dimension out of the score.
 | `audit.fail_under` | int | `0` | exit `1` when the overall score is lower. Flag: `--fail-under` |
 | `audit.max_page_chars` | int | `50000` | pages longer than this are flagged as too large for agents |
 | `audit.max_depth` | int | `4` | most clicks from the entry page for docsbot's click-depth check |
+
+The entry page is the live start URL, the page at `/`, the page `/` or `/docs/` redirects
+to, the first of `check.entry_pages` that exists, or the index page at the top of the
+content. With none of these there is no entry page: click depth is skipped, and the report
+says to set `check.entry_pages`.
 
 ## graph
 

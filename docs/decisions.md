@@ -478,3 +478,35 @@ gone.
 
 What would change it: comparing the content of the old and new pages would
 tell a moved page from a lost one more precisely, at the cost of more fetches.
+
+## D26. Read what another repository's build step copies in, from where it is
+
+prometheus.io copies the docs of two other repositories into its site when it
+builds, and rewrites their links that start with `/` to GitHub. On the
+repository alone, 137 of 138 errors were links into pages docsbot hadn't
+read. Running the build (D20) would mean cloning those repositories at a
+release.
+
+- **Fetch what the build fetches, only when asked.** A checkout you make by
+  hand can be on another ref than the one the site builds from, and nothing
+  says so: Alertmanager's `main` had fixed links its release still had. So a
+  mount can name `repo` and `ref`, and docsbot fetches that folder at that
+  ref. It does so only for a mount that says so, keeps it for `cache_ttl`,
+  and fetches nothing offline (D24), and the run summary names the commit.
+  The same goes for the versions a sitemap lists.
+- **A component's route is a target, not a page.** The routes Next.js page
+  components publish are link targets that aren't checked, as D24 treats
+  pages a run leaves out. A route that takes a `[segment]` from data is left
+  to the pages that fill it in, so a link to a post that doesn't exist is
+  still broken.
+- **Don't guess the entry page.** The shortest route says nothing about where
+  readers start. With no page at `/`, no redirect from `/` or `/docs/` and no
+  `check.entry_pages`, there is no entry page, and click depth isn't scored.
+- **Served versions the run doesn't read are not broken.** A link to a
+  version listed in `versions.published` is info, not an error, because the
+  site serves it. A version it doesn't list is broken.
+
+What would change it: reading the site's own build configuration (such as
+prometheus.io's `docs-config.ts`) would remove the need to repeat its mounts
+in `docsbot.yml`, but each site writes it differently. A sitemap doesn't list
+every version a site serves, so it can't on its own say a version is gone.

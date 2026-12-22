@@ -23,12 +23,21 @@ const (
 
 // Site is the parsed set of pages from one docs source.
 type Site struct {
-	Mode    Mode
-	Source  string   // URL or directory given by the user
-	Base    *url.URL // live site base (live mode, or local mode with base_url)
-	Root    string   // local: repo directory
-	Content string   // local: content root directory
-	Static  []string // local: directories searched for assets
+	// Fetched is what the run read from elsewhere because the configuration
+	// asks for it (mounts with repo, versions from a sitemap).
+	Fetched []model.Fetched
+	// Robots is what the site's robots.txt says (live sites, and
+	// repositories that keep the file).
+	Robots *model.Robots
+	// EntryPages are the routes readers start from (check.entry_pages), used
+	// when the site has no page at / and / doesn't redirect to one.
+	EntryPages []string
+	Mode       Mode
+	Source     string   // URL or directory given by the user
+	Base       *url.URL // live site base (live mode, or local mode with base_url)
+	Root       string   // local: repo directory
+	Content    string   // local: content root directory
+	Static     []string // local: directories searched for assets
 	// Generator is the detected static site generator (hugo, docusaurus, mkdocs ...), if any.
 	Generator string
 	mdOpts    parse.Options
@@ -80,7 +89,11 @@ type Site struct {
 	targets     []*model.Page
 	rewrites    []Rewrite
 	includeDirs []string
-	relativeURL bool // relative links resolve from the published page first
+	relativeURL bool           // relative links resolve from the published page first
+	known       []string       // known_routes: routes published by something docsbot doesn't read
+	rootLinks   []rootLink     // mounts whose links starting with / go elsewhere
+	patterns    []routePattern // routes entries with :name parts
+	published   []publishedSet // versions.published
 }
 
 // Rewrite changes a link before it is resolved, the way a site's link render
@@ -173,6 +186,12 @@ type Target struct {
 	// holds the real path. Such links break on case-sensitive file systems.
 	CaseMismatch bool
 	Actual       string
+	// Version is set for a route in a version of the docs that the run
+	// doesn't read (versions.published): with VersionRetired, one the site
+	// no longer serves, and Versions are the ones it does.
+	Version        string
+	VersionRetired bool
+	Versions       []string
 }
 
 // Resolve classifies href as it appears on page p.
@@ -190,6 +209,11 @@ func (s *Site) Resolve(p *model.Page, href string) Target {
 	default:
 		return Target{Kind: KindOther, URL: href}
 	}
+	if strings.Contains(u.Path, "cdn-cgi/l/email-protection") {
+		// Cloudflare's stand-in for an email address: a script turns it back into mailto:
+		return Target{Kind: KindOther, URL: href}
+	}
+	dropDirective(u)
 	frag := u.Fragment
 	if u.Scheme == "" && u.Host == "" && u.Path == "" {
 		if frag == "" {
@@ -200,14 +224,30 @@ func (s *Site) Resolve(p *model.Page, href string) Target {
 	if s.Mode == Live {
 		return s.resolveLive(p, u)
 	}
+	if len(s.rootLinks) > 0 {
+		if h := s.rootLinked(p, href); h != href {
+			if ru, err := url.Parse(h); err == nil {
+				return s.resolveLocal(p, ru)
+			}
+		}
+	}
 	if len(s.rewrites) > 0 {
 		if h := s.rewrite(p, href); h != href {
 			if ru, err := url.Parse(h); err == nil {
 				u = ru
+				dropDirective(u)
 			}
 		}
 	}
 	return s.resolveLocal(p, u)
+}
+
+// dropDirective removes a fragment directive (#:~:text=), which highlights
+// text in the browser and names no id.
+func dropDirective(u *url.URL) {
+	if i := strings.Index(u.Fragment, ":~:"); i >= 0 {
+		u.Fragment, u.RawFragment = u.Fragment[:i], ""
+	}
 }
 
 func (s *Site) resolveLive(p *model.Page, u *url.URL) Target {
@@ -348,6 +388,10 @@ func (s *Site) resolveLocal(p *model.Page, u *url.URL) Target {
 	if et, ok := s.elsewhere(route, frag); ok {
 		return et
 	}
+	if vt, ok := s.versionTarget(RouteKey(route)); ok {
+		vt.Fragment, vt.URL = frag, route
+		return vt
+	}
 	return t
 }
 
@@ -366,6 +410,10 @@ func (s *Site) elsewhere(route, frag string) (Target, bool) {
 	}
 	if actual := s.langFile(k); actual != "" {
 		return Target{Kind: KindAsset, Key: k, Fragment: frag, URL: route, Exists: true, Actual: actual}, true
+	}
+	if s.knownRoute(k) {
+		// published by something docsbot doesn't read (known_routes)
+		return Target{Kind: KindAsset, Key: k, Fragment: frag, URL: route, Exists: true, Actual: "known_routes"}, true
 	}
 	if to, status, ok := s.redirectTo(k); ok && status != 404 {
 		t := Target{Kind: KindAsset, Key: k, Fragment: frag, URL: route, ViaAlias: status != 200}

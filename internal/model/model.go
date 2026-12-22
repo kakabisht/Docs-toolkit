@@ -1,6 +1,8 @@
 // Package model holds the types shared by the crawler, graph, link checker and audit.
 package model
 
+import "time"
+
 // Heading is a section heading inside a page.
 type Heading struct {
 	Level  int    `json:"level"`
@@ -127,6 +129,12 @@ type Page struct {
 	// NoIndex is set when a robots meta tag asks search engines not to index
 	// the page (live mode).
 	NoIndex bool `json:"-"`
+	// Canonical is the page's <link rel="canonical"> URL (HTML pages).
+	Canonical string `json:"-"`
+	// HTMLCode are the code blocks of the page's HTML, when it was read from
+	// Markdown and its HTML twin was read too (live mode): the two show
+	// whether the site's renderer keeps each block's language.
+	HTMLCode []CodeBlock `json:"-"`
 	// BlockShortcodes are shortcodes on a line of their own that docsbot
 	// doesn't expand ({{< cli/tools-list >}}): they may write headings when
 	// the site is built, so an id missing from the source may be there.
@@ -204,4 +212,28 @@ type LLMSTxt struct {
 	// the graph is built.
 	Pages    int `json:"pages,omitempty"`
 	External int `json:"external,omitempty"`
+	// Text is the file's content (the top file only).
+	Text string `json:"-"`
+}
+
+// Robots is what a site's robots.txt says.
+type Robots struct {
+	Location   string `json:"location"`
+	Found      bool   `json:"found"`
+	Directives int    `json:"directives"` // User-agent, Allow, Disallow and other lines
+	Sitemaps   int    `json:"sitemaps"`   // Sitemap: lines
+	// Generated is set when the site writes robots.txt from code (Next.js
+	// app/robots.ts), so the repository has no file to read.
+	Generated string `json:"generated,omitempty"`
+}
+
+// Fetched is something a run read from elsewhere because the configuration
+// asks for it: a mount's folder of another repository, or the versions a
+// sitemap lists.
+type Fetched struct {
+	For    string    `json:"for"`              // mounts[0] at /docs/agent/latest/, versions.published[0]
+	Source string    `json:"source"`           // repository@ref/path, or the sitemap URL
+	Commit string    `json:"commit,omitempty"` // the commit a folder was read at
+	Cached bool      `json:"cached"`           // from docsbot's cache, not fetched on this run
+	At     time.Time `json:"at"`               // when it was fetched
 }

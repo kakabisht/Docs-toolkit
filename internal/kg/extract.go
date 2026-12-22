@@ -69,6 +69,8 @@ func extractPage(p *model.Page, commands map[string]bool, glossaryPage bool) []o
 					}
 				}
 			}
+		case schemaBlock(cb):
+			// a schema defines its keys (schemaDefinitions); it is not an example of them
 		case lang == "yaml" || lang == "yml":
 			occ = append(occ, yamlOccurrences(cb)...)
 		case configLangs[lang]:

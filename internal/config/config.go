@@ -20,8 +20,18 @@ type Config struct {
 	ContentDir string `yaml:"content_dir"`
 	// Routes maps a folder inside the content root to the path it is published
 	// under, for generators whose routes are set in code (Astro content
-	// collections): blog: /blogs publishes blog/post.md at /blogs/post.
+	// collections): blog: /blogs publishes blog/post.md at /blogs/post. A key
+	// with :name parts is a pattern for file paths, and the value uses the
+	// same names: "blog/:year-:month-:day-:slug.md": /blog/:year/:month/:day/:slug/.
 	Routes map[string]string `yaml:"routes"`
+	// Mounts are folders the site serves at a route although they are not in
+	// the content root, such as another repository's docs that a build step
+	// copies in. Each is read from a local path; docsbot fetches nothing.
+	Mounts []MountConfig `yaml:"mounts"`
+	// KnownRoutes are routes, or globs of routes (/webtools/**), the site
+	// publishes from something docsbot doesn't read, such as page components:
+	// links to them are not broken.
+	KnownRoutes []string `yaml:"known_routes"`
 	// StaticDirs are extra folders searched for images and downloads in local mode.
 	StaticDirs   []string `yaml:"static_dirs"`
 	NavFile      string   `yaml:"nav_file"`       // navigation source (mkdocs.yml, SUMMARY.md, sidebars.json, a YAML list); auto-detected when empty
@@ -46,6 +56,9 @@ type Config struct {
 	CacheDir    string        `yaml:"cache_dir"`
 	CacheTTL    time.Duration `yaml:"cache_ttl"`
 	NoCache     bool          `yaml:"-"`
+	// Offline fetches nothing that the configuration asks to fetch (mounts
+	// with repo, versions from a sitemap): the cache, or an error.
+	Offline bool `yaml:"-"`
 
 	File string `yaml:"-"` // the config file that was read
 
@@ -60,6 +73,29 @@ type Config struct {
 	Graph GraphConfig `yaml:"graph"`
 	Draft DraftConfig `yaml:"draft"`
 	Agent AgentConfig `yaml:"agent"`
+}
+
+// MountConfig serves a local folder at a route.
+type MountConfig struct {
+	// Source is the folder, relative to the repository root or absolute,
+	// such as a checkout of another repository's docs folder: ../lumen-agent/docs.
+	Source string `yaml:"source"`
+	// Repo, Ref and Path name the folder in a git repository instead of
+	// Source: docsbot fetches that folder at that ref into its cache (a
+	// shallow fetch of the folder only), and reads it from there.
+	Repo string `yaml:"repo"`
+	Ref  string `yaml:"ref"`
+	Path string `yaml:"path"`
+	// Label names a fetched folder in findings (host/owner/repo@ref/path).
+	Label string `yaml:"-"`
+	// Route is where its files are published: /docs/agent/latest/.
+	Route string `yaml:"route"`
+	// Skip are globs, relative to Source, of files the build leaves out.
+	Skip []string `yaml:"skip"`
+	// RootLinks is where a link that starts with / in these pages points,
+	// when the build sends such links to the file in the other repository:
+	// https://github.com/lumen/agent/blob/main/.
+	RootLinks string `yaml:"root_links"`
 }
 
 // VersionsConfig describes a site that keeps a copy of its docs per version.
@@ -77,6 +113,21 @@ type VersionsConfig struct {
 	// run: version numbers older than Oldest next to the product's name are
 	// reported (rule version-outdated).
 	Latest []ProductRelease `yaml:"latest"`
+	// Published are the versions of a set of docs the site serves, when a
+	// run reads only some of them: a link to another version it serves is
+	// not checked (info), and a link to a version it doesn't serve is broken.
+	Published []PublishedVersions `yaml:"published"`
+}
+
+// PublishedVersions are the versions the site serves at a route.
+type PublishedVersions struct {
+	// Route has a :version part: /docs/agent/:version/.
+	Route string `yaml:"route"`
+	// Versions are the names in the route: [latest, "3.17", "2.55"].
+	Versions []string `yaml:"versions"`
+	// Sitemap is a sitemap whose URLs under Route give the versions, added
+	// to Versions. It is fetched, and cached like a mount.
+	Sitemap string `yaml:"sitemap"`
 }
 
 // ProductRelease is a product's latest release.

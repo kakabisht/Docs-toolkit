@@ -71,7 +71,11 @@ func (a *auditor) clickPaths() {
 		parts = append(parts, fmt.Sprintf("%d: %d", k, hist[k]))
 	}
 	d.metric("pages by clicks", "%s", strings.Join(parts, ", "))
-	d.metric("entry page", "%s", strings.TrimPrefix(a.g.Entry, "page:"))
+	if e := strings.TrimPrefix(a.g.Entry, "page:"); e != "" {
+		d.metric("entry page", "%s", e)
+	} else {
+		d.metric("entry page", "none found; set check.entry_pages")
+	}
 }
 
 func (a *auditor) top(q string) []string {

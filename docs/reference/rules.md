@@ -5,7 +5,7 @@ description: Every rule docsbot check applies, with its group and default severi
 
 # Check rules reference
 
-`docsbot check` applies 41 rules in six groups. Run `docsbot rules` to print this list
+`docsbot check` applies 44 rules in six groups. Run `docsbot rules` to print this list
 from the version you have installed.
 
 - Run only some groups with `--only links,images`.
@@ -43,6 +43,15 @@ from the version you have installed.
   A finding only in versions that aren't in `versions.current` is `info` and listed after the
   findings in scope. Pages in those versions aren't sampled by `agent-ready` and aren't
   checked for `version-outdated`.
+- Some links aren't checked as written:
+  - a text fragment (`#:~:text=…`) asks the browser to highlight text and names no id, so
+    only the part before `:~:` is checked as an anchor;
+  - Cloudflare replaces email addresses with links to `/cdn-cgi/l/email-protection`, which a
+    script turns back into `mailto:`; they are treated as `mailto:` links;
+  - on a live site, only the links in the page's content are checked: the element marked
+    `data-pagefind-body`, or else `<main>`, `<article>` or `role="main"`, without the `<nav>`
+    and `<aside>` inside it. Links in menus still count as links to a page, so it isn't an
+    orphan.
 - Links to a page that is published but not checked on this run are resolved, and not
   reported as missing: a page left out by `include` or `exclude`, and a Hugo page with
   `build: {render: never}` or `render: link`. The page's own links aren't checked.
@@ -63,7 +72,8 @@ from the version you have installed.
 
 | Rule | Default | Reported when |
 | --- | --- | --- |
-| `link-missing-file` | error | a link points to a page or file that does not exist |
+| `link-missing-file` | error | a link points to a page or file that does not exist. A link into a version of the docs that isn't among the versions the site serves ([`versions.published`](configuration.md#versions)) says which version it is |
+| `link-other-version` | info | a link points to a version of the docs that the site serves but the run doesn't read ([`versions.published`](configuration.md#versions)), so it isn't checked. Read that version with [`mounts`](configuration.md#mounts) to check it |
 | `link-missing-anchor` | error | a link points to a `#section` that does not exist on the target page |
 | `link-case-mismatch` | error | a link only resolves on case-insensitive file systems (macOS, Windows), not on Linux |
 | `link-empty` | warning | a link has an empty target |
@@ -83,6 +93,8 @@ from the version you have installed.
 | `nav-missing-target` | error | a navigation entry points to a page that does not exist |
 | `page-duplicate-slug` | error | two files publish to the same URL |
 | `page-orphan` | warning | no page or navigation entry links to this page (see `check.entry_pages`) |
+| `redirect-target-missing` | error | a redirect rule in `_redirects`, `netlify.toml`, `redirects` front matter or [`links.redirects`](configuration.md#links) sends readers to a page that does not exist, so they land on a 404. Rules whose destination the server fills in (`:splat`, `:name`) and rules to other sites aren't checked. Reported on the rule's line |
+| `redirect-shadows-page` | warning | a forced redirect rule (`301!`, or `force = true` in `netlify.toml`) hides a page published at the same address. Without the `!`, Netlify serves the page. A section index that holds only front matter, there for its title in the menu, isn't reported |
 
 ## images
 

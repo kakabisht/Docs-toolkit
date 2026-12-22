@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,11 +58,42 @@ func (v *Versions) Of(rel string) (Version, bool) {
 	return Version{}, false
 }
 
+// LiveVersions is the versions setting for a live site, whose folders are
+// URL paths: the routes of versions.published stand for folders, with
+// :version for the folder's name.
+func LiveVersions(folders, current []string, published []PublishedVersions) *Versions {
+	for _, p := range published {
+		segs := routeSegments(p.Route)
+		for i, sg := range segs {
+			if sg == ":version" {
+				segs[i] = "*"
+			}
+		}
+		folders = append(folders, strings.Join(segs, "/"))
+	}
+	return NewVersions(folders, current)
+}
+
 // VersionOf returns the version page p belongs to, when the site has a
-// versions setting.
+// versions setting. On a live site, its URL path is matched.
 func (s *Site) VersionOf(p *model.Page) (Version, bool) {
 	if s.Versions == nil || p == nil {
 		return Version{}, false
+	}
+	if s.Mode == Live {
+		u := p.FinalURL
+		if u == "" {
+			u = p.URL
+		}
+		pu, err := url.Parse(u)
+		if err != nil {
+			return Version{}, false
+		}
+		rel := pu.Path
+		if s.Base != nil {
+			rel = strings.TrimPrefix(rel, strings.TrimSuffix(s.Base.Path, "/"))
+		}
+		return s.Versions.Of(strings.Trim(rel, "/"))
 	}
 	return s.Versions.Of(p.Path)
 }
@@ -156,4 +188,72 @@ func (s *Site) versionNote() string {
 		note += "; versions.current names " + strings.Join(missing, ", ") + ", which no version folder has"
 	}
 	return note
+}
+
+// PublishedVersions are the versions of a set of docs the site serves, at
+// a route with a :version part: /docs/agent/:version/ (versions.published).
+type PublishedVersions struct {
+	Route string
+	Names []string
+}
+
+// publishedSet is a PublishedVersions ready for matching.
+type publishedSet struct {
+	segs  []string        // route segments, with :version
+	names map[string]bool // lowercase
+	list  []string
+	inRun map[string]bool // versions the run has pages of
+}
+
+func (s *Site) setPublished(ps []PublishedVersions) {
+	for _, p := range ps {
+		set := publishedSet{segs: routeSegments(p.Route), names: map[string]bool{}, inRun: map[string]bool{}}
+		for _, n := range p.Names {
+			set.names[strings.ToLower(n)] = true
+			set.list = append(set.list, n)
+		}
+		SortVersions(set.list)
+		for _, pg := range append(append([]*model.Page{}, s.Pages...), s.targets...) {
+			if v, ok := set.version(pg.Key); ok {
+				set.inRun[v] = true
+			}
+		}
+		s.published = append(s.published, set)
+	}
+}
+
+// version is the version a route is in, when it is under the set's route.
+func (p publishedSet) version(key string) (string, bool) {
+	segs := routeSegments(key)
+	if len(segs) < len(p.segs) {
+		return "", false
+	}
+	v := ""
+	for i, sg := range p.segs {
+		if sg == ":version" {
+			v = segs[i]
+			continue
+		}
+		if sg != segs[i] {
+			return "", false
+		}
+	}
+	return v, v != ""
+}
+
+// versionTarget classifies a route that no page of the run has, when it is
+// in a version of a published set that the run doesn't read: one the site
+// serves is not checked, one it doesn't is broken.
+func (s *Site) versionTarget(k string) (Target, bool) {
+	for _, p := range s.published {
+		v, ok := p.version(k)
+		if !ok || p.inRun[v] {
+			continue
+		}
+		if p.names[v] {
+			return Target{Kind: KindOther, Key: k, URL: k, Version: v}, true
+		}
+		return Target{Kind: KindInternal, Key: k, URL: k, Version: v, VersionRetired: true, Versions: p.list}, true
+	}
+	return Target{}, false
 }

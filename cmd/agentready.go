@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -144,6 +145,7 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 	}
 	lr := links.Check(ctx, g, client, links.Options{External: false, Ignore: ign})
 	checks := readiness.GraphChecks(g, lr, readiness.Options{MaxPageChars: cfg.Audit.MaxPageChars, MaxDepth: cfg.Audit.MaxDepth})
+	checks = append(checks, readiness.SiteChecks(s)...)
 	if s.Mode == crawl.Live && s.LLMSTxt.Found {
 		if copies := mdcopy.Copies(s.LLMSTxt.Location, s.LLMSTxt.Links); len(copies) > 0 {
 			progress("checking the links in %d Markdown copies llms.txt lists", len(copies))
@@ -189,6 +191,13 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 	case mode == "auto" && !readiness.AfdocsAvailable(cfg.Audit.AfdocsCmd):
 		note = "afdocs skipped: npx not found (install Node 22+, or --afdocs off)"
 	default:
+		if !preview && s.Mode == crawl.Local {
+			// afdocs reads the site's pages anyway: read them too, to see
+			// whether the HTML keeps the languages the Markdown declares
+			if pairs := renderedCode(ctx, client, s, sample, target); len(pairs) > 0 {
+				checks = append(checks, readiness.RenderedCodeCheck(pairs))
+			}
+		}
 		extra := afdocsSampleArgs(sample)
 		progress("running afdocs against %s on %d pages (this can take a minute)", target, sample.Size)
 		af, err = readiness.RunAfdocs(ctx, cfg.Audit.AfdocsCmd, target, append(extra, afArgs...), 10*time.Minute)
@@ -220,6 +229,47 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 		}
 	}
 	return rep, nil
+}
+
+// renderedCode fetches the sampled pages that have code from the live site
+// and pairs their HTML code blocks with the Markdown's.
+func renderedCode(ctx context.Context, client *fetch.Client, s *crawl.Site, sm readiness.Sample, target string) []readiness.CodePair {
+	tu, err := url.Parse(target)
+	if err != nil || tu.Host == "" {
+		return nil
+	}
+	byPath := map[string]*model.Page{}
+	for _, p := range s.Pages {
+		byPath[crawl.RouteKey(p.Key)] = p
+	}
+	var pairs []readiness.CodePair
+	for _, u := range sm.URLs {
+		pu, err := url.Parse(u)
+		if err != nil {
+			continue
+		}
+		route := strings.TrimPrefix(pu.Path, strings.TrimSuffix(tu.Path, "/"))
+		p := byPath[crawl.RouteKey(route)]
+		if p == nil || !declaresLanguage(p.CodeBlocks) {
+			continue
+		}
+		pu.Scheme, pu.Host = tu.Scheme, tu.Host
+		r := client.Get(ctx, pu.String())
+		if !r.OK() {
+			continue
+		}
+		pairs = append(pairs, readiness.CodePair{Key: p.Key, Source: p.CodeBlocks, HTML: parse.HTML(r.Body).CodeBlocks})
+	}
+	return pairs
+}
+
+func declaresLanguage(cbs []model.CodeBlock) bool {
+	for _, cb := range cbs {
+		if cb.Lang != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // afdocsSampleArgs passes docsbot's sample to afdocs, so afdocs checks the
