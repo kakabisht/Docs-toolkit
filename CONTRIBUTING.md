@@ -149,6 +149,8 @@ Help text, report text and docs are part of the product.
 Maintainers tag releases as `vX.Y.Z`. Pushing the tag runs GoReleaser, which builds
 binaries for Linux, macOS and Windows (amd64 and arm64) and publishes them on the
 [releases page](https://github.com/kakabisht/Docs-toolkit/releases).
+Syft writes an SPDX SBOM for each archive. The release workflow then attests every file in
+`checksums.txt` and attaches the Sigstore bundle and in-toto provenance to the release.
 
 ## Licence
 
