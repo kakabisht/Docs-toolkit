@@ -4,11 +4,11 @@ go 1.26.0
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/anthropics/anthropic-sdk-go/v2 v2.15.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
