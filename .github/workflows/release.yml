@@ -57,9 +57,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
-        run: >-
-          gh release upload "$GITHUB_REF_NAME"
-          "$BUNDLE_PATH#docsbot.sigstore.json"
-          provenance.intoto.jsonl
-          --repo "$GITHUB_REPOSITORY"
-          --clobber
+        # Copy the bundle to its asset name: in "file#text", gh release upload
+        # takes the text as the asset's label, not its name.
+        run: |
+          cp "$BUNDLE_PATH" docsbot.sigstore.json
+          gh release upload "$GITHUB_REF_NAME" \
+            docsbot.sigstore.json \
+            provenance.intoto.jsonl \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
