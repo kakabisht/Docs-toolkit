@@ -5,10 +5,9 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 
 # Changelog
 
-## ## v0.6.3
+## v0.6.3
 
-Release fix only. docsbot reports the same findings as v0.6.3.
-
+Release fix only.
 ### Fixed
 
 - **Sigstore bundle name.** v0.6.3 was released with its Sigstore bundle as
