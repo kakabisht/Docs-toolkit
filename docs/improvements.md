@@ -1,11 +1,23 @@
 ---
 title: Changelog
-description: What changed in each docsbot release, from v0.6.1 back to v0.4.0.
+description: What changed in each docsbot release, from v0.6.2 back to v0.4.0.
 ---
 
 # Changelog
 
 ## Unreleased
+
+Release fix only. docsbot reports the same findings as v0.6.2.
+
+### Fixed
+
+- **Release attestations.** `release.yml` pinned `actions/attest` to a commit that
+  doesn't exist, so the provenance job failed for v0.6.1 and v0.6.2. Those releases have
+  SBOMs and `checksums.txt`, but no artifact attestations, Sigstore bundle or provenance
+  record, although the v0.6.1 notes say they do. The pin is now the commit of
+  `actions/attest` v4.2.2.
+
+## v0.6.2
 
 Changes since v0.6.1, from a run on the Prometheus docs (prometheus.io, a Next.js site
 that copies the docs of two other repositories in when it builds). On the repository as it
