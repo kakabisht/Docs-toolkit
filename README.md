@@ -32,10 +32,10 @@ and helps with the jobs that otherwise take a script per project:
 
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md). Tagged releases
 from v0.6.1 include an SPDX SBOM for each archive (`<archive>.sbom.json`) and
-`checksums.txt`. The release workflow also makes GitHub artifact attestations for the
-files in `checksums.txt`, a Sigstore bundle and an in-toto provenance record, but v0.6.1
-and v0.6.2 were published without them. For a release that has them, verify a downloaded
-archive with:
+`checksums.txt`. From v0.6.3, releases also have GitHub artifact attestations for the
+files in `checksums.txt`, a Sigstore bundle (`docsbot.sigstore.json`) and an in-toto
+provenance record (`provenance.intoto.jsonl`). v0.6.1 and v0.6.2 were published without
+them. Verify a downloaded release archive with:
 
 ```bash
 gh attestation verify PATH_TO_RELEASE_ARCHIVE --repo kakabisht/Docs-toolkit

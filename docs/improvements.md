@@ -1,16 +1,20 @@
 ---
 title: Changelog
-description: What changed in each docsbot release, from v0.6.2 back to v0.4.0.
+description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 ---
 
 # Changelog
 
-## Unreleased
+## ## v0.6.3
 
-Release fix only. docsbot reports the same findings as v0.6.2.
+Release fix only. docsbot reports the same findings as v0.6.3.
 
 ### Fixed
 
+- **Sigstore bundle name.** v0.6.3 was released with its Sigstore bundle as
+  `attestation.json`: `docsbot.sigstore.json` was only the asset's label. So
+  `gh release download -p docsbot.sigstore.json` found nothing, and OpenSSF Scorecard
+  didn't count the bundle as a signature. Releases now have `docsbot.sigstore.json`.
 - **Release attestations.** `release.yml` pinned `actions/attest` to a commit that
   doesn't exist, so the provenance job failed for v0.6.1 and v0.6.2. Those releases have
   SBOMs and `checksums.txt`, but no artifact attestations, Sigstore bundle or provenance
