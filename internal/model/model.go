@@ -99,6 +99,13 @@ type Span struct {
 }
 
 // Paragraph is a block of prose under a heading.
+// Gated is a page behind a sign-in wall: the site served a sign-in page in
+// its place, so it isn't read or scored.
+type Gated struct {
+	URL string `json:"url"`
+	Why string `json:"why"` // what shows it is a wall
+}
+
 type Paragraph struct {
 	Text    string `json:"text"`
 	Line    int    `json:"line,omitempty"`
@@ -154,6 +161,11 @@ type Page struct {
 	// build.render). Links to it resolve; its anchors aren't known, so
 	// fragments on links to it aren't checked.
 	NotChecked string `json:"-"`
+	// Text is the main text of a short HTML page (parse.ShortTextWords words
+	// or fewer), and PasswordField is set when the page has a password
+	// input: together they tell a sign-in wall from content (live mode).
+	Text          string `json:"-"`
+	PasswordField bool   `json:"-"`
 
 	// Local-repository fields.
 	RepoPath       string         `json:"repo_path,omitempty"` // path relative to the repository root

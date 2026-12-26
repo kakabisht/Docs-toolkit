@@ -151,3 +151,21 @@ func TestHTMLCodeLanguagesTitleAndSize(t *testing.T) {
 		t.Errorf("chars %d: the script counted", p.Chars)
 	}
 }
+
+// A short page keeps its text, so a sign-in wall can be told from content;
+// a long page doesn't, to keep memory flat on big sites.
+func TestHTMLShortText(t *testing.T) {
+	p := HTML([]byte(`<html><head><title>Sign in | lumen</title></head><body><header><a href="/login">Sign in</a></header>
+<main><h1>Sign in</h1><p>Access to the lumen documentation requires authentication.</p>
+<form action="/session"><input name="user"><input type="password" name="pw"></form><script>var x = "not text";</script></main></body></html>`))
+	if p.Text != "Sign in Access to the lumen documentation requires authentication." {
+		t.Errorf("text: %q", p.Text)
+	}
+	if !p.PasswordField {
+		t.Error("password field not seen")
+	}
+	long := HTML([]byte(`<html><body><main><h1>Install lumen</h1><p>` + strings.Repeat("Run the installer and follow the steps. ", 60) + `</p></main></body></html>`))
+	if long.Text != "" || long.PasswordField {
+		t.Errorf("long page: text %d bytes, password %v", len(long.Text), long.PasswordField)
+	}
+}

@@ -300,6 +300,9 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 	s.EntryPages = cfg.Check.EntryPages
 	s.Fetched = fetched
 	if len(s.Pages) == 0 {
+		if n := len(s.Gated); n > 0 {
+			return nil, fmt.Errorf("all %d pages found on %s need sign-in (the site served a sign-in page in their place), so there is nothing to check; check the docs' source repository instead", n, source)
+		}
 		if s.Mode == crawl.Local {
 			return nil, fmt.Errorf("no pages found in %s (looked in content root %q for .md, .mdx, .html and .adoc files); set the folder with --content-dir or content_dir", source, s.Content)
 		}
@@ -315,6 +318,9 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 	progress("read %d pages%s in %s", len(s.Pages), where, time.Since(start).Round(time.Millisecond))
 	if n := len(s.Skipped); n > 0 {
 		progress("left out %d URLs that are not pages: %s", n, strings.Join(s.Skipped[:min(n, 3)], ", ")+map[bool]string{true: ", …", false: ""}[n > 3])
+	}
+	if n := s.GatedNote(); n != "" {
+		progress("%s", n)
 	}
 	for _, n := range s.Notes {
 		progress("%s", n)

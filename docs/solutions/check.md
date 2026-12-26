@@ -43,6 +43,15 @@ follows internal links up to `--max-pages`. It waits 100 ms between requests to 
 makes at most eight at a time and two to one host (`links.external_per_host`), honours
 `Retry-After` on `429`, and caches responses on disk for six hours.
 
+Some sites answer a page that needs sign-in with `200` and a sign-in page. docsbot doesn't
+sign in. A page of at most 200 words that redirects to a sign-in address (such as
+`/login`), asks the reader to sign in ("Please sign in to continue", a password field), or
+has the same text about signing in as two or more other pages needs sign-in. docsbot
+doesn't check it, and doesn't report links to it or to its anchors. The run summary says
+how many pages need sign-in and lists the first few, for example
+`5 pages need sign-in; not scored`; the JSON report lists them all in `need_sign_in`. To
+check those pages, check the docs' source repository.
+
 ## Hugo and Docsy sites
 
 docsbot reads a Hugo site's configuration (`hugo.toml`, `hugo.yaml` or `hugo.json`, at the

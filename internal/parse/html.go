@@ -17,6 +17,10 @@ import (
 // AnchorJS (anchor.min.js) and anchorli.js (semver.org's list items).
 var anchorScript = regexp.MustCompile(`(?i)(^|/)anchor(s|li|js)?([._-][\w.-]*)?\.js(\?|$)`)
 
+// ShortTextWords is the most words a page can have for HTML to keep its text
+// in Page.Text. A sign-in wall is short; a long page's text isn't kept.
+const ShortTextWords = 200
+
 // HTML parses an HTML page. Links are taken from the main content region
 // (<main>, <article> or [role=main]) when one exists, so site-wide navigation
 // does not drown out the real link structure. Anchors come from the whole page.
@@ -53,6 +57,10 @@ func HTML(src []byte) *model.Page {
 				}
 			}
 			switch n.DataAtom {
+			case atom.Input:
+				if strings.EqualFold(attr(n, "type"), "password") {
+					p.PasswordField = true
+				}
 			case atom.Title:
 				if title == "" {
 					title = strings.TrimSpace(textOf(n))
@@ -106,12 +114,16 @@ func HTML(src []byte) *model.Page {
 	headingIDs := 0
 	cards := 0 // inside Docsy's section cards
 	var words, chars int
+	var text []string // the words, while the page is short enough to keep them
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		switch n.Type {
 		case html.TextNode:
 			f := strings.Fields(n.Data)
 			words += len(f)
+			if words <= ShortTextWords {
+				text = append(text, f...)
+			}
 			for _, w := range f {
 				chars += utf8.RuneCountInString(w) + 1
 			}
@@ -227,6 +239,9 @@ func HTML(src []byte) *model.Page {
 	}
 	p.Words = words
 	p.Chars = chars
+	if words <= ShortTextWords {
+		p.Text = strings.Join(text, " ")
+	}
 	p.HTMLTitle = title
 	p.Title = h1
 	if p.Title == "" {

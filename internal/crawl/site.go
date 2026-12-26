@@ -49,6 +49,9 @@ type Site struct {
 	// Skipped are URLs that answered with something other than a page (JSON,
 	// XML, PDF, images), each with its content type (live mode).
 	Skipped []string
+	// Gated are the pages that need sign-in: the site served a sign-in page
+	// in their place (live mode). They are link targets, not pages.
+	Gated []model.Gated
 
 	byKey   map[string]*model.Page
 	byPath  map[string]*model.Page

@@ -5,6 +5,23 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Sign-in walls on live sites.** A docs site behind a login answered every product page
+  with `200` and the same small sign-in page, and docsbot scored 48 copies of it as docs.
+  Now a short page that redirects to a sign-in address, asks the reader to sign in, or
+  shares its text about signing in with two or more other pages is a page that needs
+  sign-in. It isn't checked or scored, links to it and its anchors aren't reported, and
+  `check`, `audit` and `agent-ready check` say "N pages need sign-in; not scored" with the
+  first few URLs. JSON reports list them in `need_sign_in`. AFDocs' `auth-` checks, which
+  read the wall as a public page, are left out of the agent-readiness score on such a site.
+  On a lumen test site with five gated pages and three public ones, `check` gave 1 error
+  and 4 warnings, all false, and now gives none; the audit scored 8 pages (44.8 / 100) and
+  now scores the 3 public ones (80.6); agent readiness went from 66 to 78. See
+  [D27](decisions.md#d27-a-sign-in-page-is-not-the-page-it-hides).
+
 ## v0.6.3
 
 Release fix only.

@@ -40,6 +40,12 @@ main content, not its HTML bytes. Only code blocks that can declare a language a
 fenced blocks and `<pre>` elements, the same ones `check` reports. URLs that answer with
 JSON, XML, a PDF or an image are left out of the pages.
 
+Pages that need sign-in, where the site served a sign-in page in their place, are left out
+of the sample and the checks, and a warning says how many there are. AFDocs reads such a
+sign-in page as the page itself, so its `auth-` checks say the docs are public. On a site
+with these pages, those checks are skipped and left out of the score. See
+[`check`](check.md) for how docsbot tells a sign-in page from a docs page.
+
 Some sites generate `llms.txt` at build time, so the repository has none. When you check a
 repository with `--site` and it has no `llms.txt`, docsbot reads the one the live site serves
 at `/llms.txt` and adds a warning that says so. A response that is HTML, such as a site that

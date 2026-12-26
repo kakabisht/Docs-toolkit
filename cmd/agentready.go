@@ -213,7 +213,19 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 			note = fmt.Sprintf("afdocs ran on a local preview of the repository; %d checks that depend on the host were left out of the score (%s). Run with --site for those.", len(left), strings.Join(left, ", "))
 		}
 	}
+	var authLeft []string
+	if af != nil && len(s.Gated) > 0 {
+		authLeft = af.LeaveOutAuth(len(s.Gated))
+	}
 	rep := readiness.Combine(s.Source, checks, af, note, cfg.Audit.AfdocsWeight)
+	if n := s.GatedNote(); n != "" {
+		rep.Gated = s.Gated
+		warn := n + "."
+		if len(authLeft) > 0 {
+			warn += fmt.Sprintf(" afdocs read the sign-in page as content, so its checks %s are left out of the score.", strings.Join(authLeft, ", "))
+		}
+		rep.Warnings = append(rep.Warnings, warn)
+	}
 	label(rep, s, sample, af, mode == "off")
 	if liveLLMS != "" {
 		rep.Warnings = append(rep.Warnings, "The repository has no llms.txt, so the llms.txt checks use the one the live site serves at "+liveLLMS+": the site generates it at build time.")

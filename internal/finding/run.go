@@ -46,6 +46,28 @@ type Run struct {
 	// asks for it: a mount's folder of another repository at a commit, or
 	// the versions a sitemap lists.
 	Fetched []Fetched `json:"fetched,omitempty"`
+	// Gated are the pages that need sign-in: the site served a sign-in page
+	// in their place, so they weren't checked (live sites).
+	Gated []Gated `json:"need_sign_in,omitempty"`
+}
+
+// Gated is a page behind a sign-in wall, and what shows it is one.
+type Gated struct {
+	URL string `json:"url"`
+	Why string `json:"why"`
+}
+
+// GatedNote is the line that says how many pages need sign-in, with the
+// first few.
+func GatedNote(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	more := ""
+	if len(urls) > 3 {
+		more = fmt.Sprintf(" and %d more", len(urls)-3)
+	}
+	return fmt.Sprintf("%s need sign-in; not scored: %s%s", count(len(urls), "page"), strings.Join(urls[:min(len(urls), 3)], ", "), more)
 }
 
 // Fetched is one thing a run read from elsewhere.
@@ -105,6 +127,13 @@ func (r *Run) Lines() []string {
 		pages += fmt.Sprintf("; link findings on %d are info by the project's policy (%s)", r.PolicyPages, strings.Join(r.Policy, ", "))
 	}
 	out = append(out, pages)
+	if len(r.Gated) > 0 {
+		var urls []string
+		for _, g := range r.Gated {
+			urls = append(urls, g.URL)
+		}
+		out = append(out, GatedNote(urls))
+	}
 	if r.External > 0 {
 		var parts []string
 		if r.Live > 0 {

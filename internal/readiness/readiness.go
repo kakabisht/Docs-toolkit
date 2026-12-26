@@ -12,6 +12,7 @@ import (
 	"github.com/kakabisht/Docs-toolkit/internal/graph"
 	"github.com/kakabisht/Docs-toolkit/internal/links"
 	"github.com/kakabisht/Docs-toolkit/internal/mdcopy"
+	"github.com/kakabisht/Docs-toolkit/internal/model"
 )
 
 // Status of a check.
@@ -66,6 +67,9 @@ type Report struct {
 	Checks      []Check       `json:"checks"`
 	Afdocs      *AfdocsResult `json:"afdocs,omitempty"`
 	Fixes       []Fix         `json:"fixes"`
+	// Gated are the pages that need sign-in: the site served a sign-in page
+	// in their place, so they aren't sampled or scored (live sites).
+	Gated []model.Gated `json:"need_sign_in,omitempty"`
 }
 
 var vagueText = map[string]bool{"here": true, "click here": true, "this": true, "link": true, "read more": true, "more": true, "this page": true, "learn more": true, "see here": true, "this link": true, "docs": true}

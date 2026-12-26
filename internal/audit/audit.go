@@ -125,6 +125,9 @@ type Report struct {
 	AgentSignal []Metric           `json:"agent_summary,omitempty"`
 	Notes       []string           `json:"notes,omitempty"`
 	Weights     map[string]float64 `json:"weights"`
+	// Gated are the pages that need sign-in: the site served a sign-in page
+	// in their place, so they aren't scored (live sites).
+	Gated []model.Gated `json:"need_sign_in,omitempty"`
 }
 
 // Dimension is one scored aspect.
@@ -176,7 +179,10 @@ func Run(s *crawl.Site, opt Options) *Report {
 	opt.Defaults()
 	s = s.Published() // drafts are not published: they are not audited
 	a := &auditor{s: s, opt: opt, g: opt.Graph, types: map[string]string{}, rank: map[string]float64{},
-		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights}}
+		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Gated: s.Gated}}
+	if n := s.GatedNote(); n != "" {
+		a.r.Notes = append(a.r.Notes, n+". Audit the docs' source repository to score them.")
+	}
 	if a.g == nil {
 		a.g = kg.Build(s, kg.Options{Vocab: opt.Vocab, ContentTypes: opt.ContentTypes})
 	}

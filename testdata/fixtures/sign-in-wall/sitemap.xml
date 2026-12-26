@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>HOST/</loc></url>
+<url><loc>HOST/guide</loc></url>
+<url><loc>HOST/tokens</loc></url>
+<url><loc>HOST/docs/lumen/install</loc></url>
+<url><loc>HOST/docs/lumen/quickstart</loc></url>
+<url><loc>HOST/docs/lumen/configure</loc></url>
+<url><loc>HOST/docs/lumen/api</loc></url>
+<url><loc>HOST/docs/lumen/release-notes</loc></url>
+</urlset>
