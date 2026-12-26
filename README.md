@@ -310,6 +310,9 @@ Add `--propose` and Claude Code can propose edits to pages. Each edit is checked
 repository and saved as a patch that a person applies with `docsbot proposals apply`; see
 [Serve docs over MCP](docs/solutions/mcp.md#propose-edits-from-claude-code).
 
+To have Claude, Codex, ChatGPT or Gemini CLI run docsbot for you, install the
+[agent skill](docs/solutions/skill.md).
+
 Try it on the fixture, a synthetic product with real gaps:
 
 ```bash
