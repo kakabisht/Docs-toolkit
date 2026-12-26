@@ -170,3 +170,31 @@ func TestSampleLeavesOutNoIndexAndOldVersions(t *testing.T) {
 		t.Errorf("sample size %d, want the 5 pages of 2.23", sm.Size)
 	}
 }
+
+// afdocs reads a sign-in wall served with 200 as a public page, so on a site
+// with walls its authentication checks are left out, not trusted.
+func TestLeaveOutAuthChecks(t *testing.T) {
+	var af AfdocsResult
+	if err := json.Unmarshal([]byte(`{"results": [
+		{"id": "auth-gate-detection", "status": "pass", "message": "No auth gates detected"},
+		{"id": "auth-alternative-access", "status": "pass", "message": "All docs pages are publicly accessible"},
+		{"id": "llms-txt-exists", "status": "pass", "message": "ok"}],
+		"summary": {"total": 3, "pass": 3}}`), &af); err != nil {
+		t.Fatal(err)
+	}
+	left := af.LeaveOutAuth(4)
+	if strings.Join(left, " ") != "auth-alternative-access auth-gate-detection" {
+		t.Errorf("left out: %v", left)
+	}
+	for _, r := range af.Results {
+		if strings.HasPrefix(r.ID, "auth-") && (r.Status != "skip" || r.Message != "afdocs read the sign-in page as content: docsbot found 4 pages that need sign-in") {
+			t.Errorf("%s: %s %q", r.ID, r.Status, r.Message)
+		}
+		if r.ID == "llms-txt-exists" && r.Status != "pass" {
+			t.Errorf("llms-txt-exists changed: %s", r.Status)
+		}
+	}
+	if af.Summary.Pass != 1 || af.Summary.Skip != 2 {
+		t.Errorf("summary: %+v", af.Summary)
+	}
+}

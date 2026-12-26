@@ -199,6 +199,10 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 		return nil, err
 	}
 	sort.Strings(s.Skipped)
+	// sign-in walls aren't the docs; take them out before redirects to the
+	// sign-in page fold them into one
+	sort.Slice(s.Pages, func(i, j int) bool { return s.Pages[i].URL < s.Pages[j].URL })
+	s.Pages = s.splitWalls(s.Pages)
 	// pages whose redirect landed on an already-fetched page are aliases, not new nodes
 	s.Pages = mergeRedirects(s.Pages)
 	s.index()

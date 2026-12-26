@@ -510,3 +510,35 @@ What would change it: reading the site's own build configuration (such as
 prometheus.io's `docs-config.ts`) would remove the need to repeat its mounts
 in `docsbot.yml`, but each site writes it differently. A sitemap doesn't list
 every version a site serves, so it can't on its own say a version is gone.
+
+## D27. A sign-in page is not the page it hides
+
+On a docs site behind a login, every product page answered `200` with the
+same small sign-in page. docsbot read 48 copies of it as docs: the audit gave
+44 / 100 and agent readiness 66, and a link to an anchor on one of the pages
+was reported missing, because the sign-in page doesn't have it. AFDocs said
+every docs page was public.
+
+- **Tell a wall by what it says and where it goes.** A page of at most 200
+  words is a sign-in wall when it redirects to a sign-in address (`/login`,
+  `/sign-in`, a `login.` host), asks the reader to sign in ("sign in to
+  continue", a password field), or has the same text as at least two other
+  short pages and that text mentions signing in or authentication. Text
+  that differs only in paths and numbers counts as the same.
+- **Similar short pages alone are not a wall.** Three "Coming soon" stubs
+  don't need sign-in, and a short page that says the API requires
+  authentication is about the product. Calling them walls would hide real
+  pages behind a false reason.
+- **A wall is a target, not a page.** As in D24, links to it resolve, its
+  anchors aren't judged, and it isn't checked or scored. The site's own
+  sign-in page is left out the same way but isn't counted.
+- **Say what was left out.** `check`, `audit` and `agent-ready check` say
+  how many pages need sign-in and list them. A site where every page needs
+  sign-in has nothing to score, and the run stops and says so.
+- **Don't trust AFDocs' authentication checks on such a site.** AFDocs reads
+  the wall as the page, so its `auth-` checks are left out of the score, the
+  way D17 leaves out host checks on a local preview.
+
+What would change it: signing in. docsbot sends no credentials, and reading
+private docs would need a way to hold them that keeps principle 3. Until
+then, check the docs' source repository.

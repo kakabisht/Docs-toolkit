@@ -123,3 +123,18 @@ func TestScopeLists(t *testing.T) {
 		t.Errorf("lists without scope:\n%s", b.String())
 	}
 }
+
+// Pages behind a sign-in wall are named in the run summary, not scored.
+func TestRunLinesGated(t *testing.T) {
+	r := &Run{Tool: "docsbot", Version: "v0.6.4", Source: "https://docs.example.com/", Pages: 3, Gated: []Gated{
+		{URL: "https://docs.example.com/docs/lumen/api", Why: "asks the reader to sign in"},
+		{URL: "https://docs.example.com/docs/lumen/cli", Why: "asks the reader to sign in"},
+		{URL: "https://docs.example.com/docs/lumen/install", Why: "asks the reader to sign in"},
+		{URL: "https://docs.example.com/docs/lumen/sdk", Why: "asks the reader to sign in"},
+	}}
+	lines := r.Lines()
+	want := "4 pages need sign-in; not scored: https://docs.example.com/docs/lumen/api, https://docs.example.com/docs/lumen/cli, https://docs.example.com/docs/lumen/install and 1 more"
+	if len(lines) != 3 || lines[2] != want {
+		t.Errorf("got\n%s\nwant line\n%s", strings.Join(lines, "\n"), want)
+	}
+}

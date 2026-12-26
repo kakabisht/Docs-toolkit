@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -24,13 +25,28 @@ const HostNote = "depends on the host, not the repository: check the live site w
 // about the repository: host checks become skipped, drop out of the score,
 // and can't cap it. It returns the ids it left out.
 func (af *AfdocsResult) Preview() []string {
-	var out []string
+	return af.leaveOut(func(id string) bool { return !RepoChecks[id] }, HostNote)
+}
+
+// LeaveOutAuth leaves afdocs' authentication checks out of a run on a site
+// where docsbot found gated pages that need sign-in. afdocs reads a sign-in
+// page served with status 200 as the page itself, so those checks say the
+// docs are public. It returns the ids it left out.
+func (af *AfdocsResult) LeaveOutAuth(gated int) []string {
+	msg := fmt.Sprintf("afdocs read the sign-in page as content: docsbot found %d pages that need sign-in", gated)
+	return af.leaveOut(func(id string) bool { return strings.HasPrefix(id, "auth-") }, msg)
+}
+
+// leaveOut makes the checks out skips with msg: they drop out of the score
+// and can't cap it. It returns the ids it left out.
+func (af *AfdocsResult) leaveOut(out func(id string) bool, msg string) []string {
+	var left []string
 	for i := range af.Results {
 		r := &af.Results[i]
-		if RepoChecks[r.ID] {
+		if !out(r.ID) {
 			continue
 		}
-		out = append(out, r.ID)
+		left = append(left, r.ID)
 		switch r.Status {
 		case "pass":
 			af.Summary.Pass--
@@ -45,31 +61,31 @@ func (af *AfdocsResult) Preview() []string {
 		}
 		af.Summary.Skip++
 		r.Status = "skip"
-		r.Message = HostNote
+		r.Message = msg
 	}
 	if s := af.Scoring; s != nil {
 		for id, cs := range s.CheckScores {
-			if !RepoChecks[id] {
+			if out(id) {
 				cs.ScoreDisplayMode = "notApplicable"
 				s.CheckScores[id] = cs
 			}
 		}
-		if s.Cap != nil && !RepoChecks[s.Cap.CheckID] {
+		if s.Cap != nil && out(s.Cap.CheckID) {
 			s.Cap = nil
 		}
 		for id := range s.Resolutions {
-			if !RepoChecks[id] {
+			if out(id) {
 				delete(s.Resolutions, id)
 			}
 		}
-		// afdocs' own totals include host checks; RawScore recomputes them
+		// afdocs' own totals include the checks left out; RawScore recomputes them
 		if len(s.CheckScores) > 0 {
 			s.Overall = s.pointsScore()
 		}
 		s.Grade = ""
 	}
-	sort.Strings(out)
-	return out
+	sort.Strings(left)
+	return left
 }
 
 // GeneratorMakesLLMS reports whether a site's configuration shows a plugin
