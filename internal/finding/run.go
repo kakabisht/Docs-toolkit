@@ -46,6 +46,9 @@ type Run struct {
 	// asks for it: a mount's folder of another repository at a commit, or
 	// the versions a sitemap lists.
 	Fetched []Fetched `json:"fetched,omitempty"`
+	// Truncated is the page limit (max_pages), when the run stopped at it
+	// with pages left to read.
+	Truncated int `json:"truncated_at,omitempty"`
 	// Gated are the pages that need sign-in: the site served a sign-in page
 	// in their place, so they weren't checked (live sites).
 	Gated []Gated `json:"need_sign_in,omitempty"`
@@ -58,6 +61,14 @@ type Run struct {
 type Gated struct {
 	URL string `json:"url"`
 	Why string `json:"why"`
+}
+
+// LimitNote is the line that says a run stopped at the page limit, or "".
+func LimitNote(limit int) string {
+	if limit == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Stopped at the page limit (%d): there are more pages, so these results cover part of the docs. Raise --max-pages to read more.", limit)
 }
 
 // GatedNote is the line that says how many pages need sign-in, with the
@@ -143,6 +154,9 @@ func (r *Run) Lines() []string {
 		pages += fmt.Sprintf("; link findings on %d are info by the project's policy (%s)", r.PolicyPages, strings.Join(r.Policy, ", "))
 	}
 	out = append(out, pages)
+	if n := LimitNote(r.Truncated); n != "" {
+		out = append(out, n)
+	}
 	if len(r.Gated) > 0 {
 		var urls []string
 		for _, g := range r.Gated {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kakabisht/Docs-toolkit/internal/crawl"
 	"github.com/kakabisht/Docs-toolkit/internal/doctype"
+	"github.com/kakabisht/Docs-toolkit/internal/finding"
 	"github.com/kakabisht/Docs-toolkit/internal/kg"
 	"github.com/kakabisht/Docs-toolkit/internal/model"
 	"github.com/kakabisht/Docs-toolkit/internal/search"
@@ -125,6 +126,9 @@ type Report struct {
 	AgentSignal []Metric           `json:"agent_summary,omitempty"`
 	Notes       []string           `json:"notes,omitempty"`
 	Weights     map[string]float64 `json:"weights"`
+	// Truncated is the page limit (max_pages), when the run stopped at it
+	// with pages left to read.
+	Truncated int `json:"truncated_at,omitempty"`
 	// Gated are the pages that need sign-in: the site served a sign-in page
 	// in their place, so they aren't scored (live sites).
 	Gated []model.Gated `json:"need_sign_in,omitempty"`
@@ -183,7 +187,10 @@ func Run(s *crawl.Site, opt Options) *Report {
 	hidden := s.HiddenPages()
 	s = s.Published() // drafts and pages marked noindex are not audited
 	a := &auditor{s: s, opt: opt, g: opt.Graph, types: map[string]string{}, rank: map[string]float64{},
-		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Gated: s.Gated, SoftNotFound: s.SoftNotFound()}}
+		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Truncated: s.Truncated, Gated: s.Gated, SoftNotFound: s.SoftNotFound()}}
+	if n := finding.LimitNote(s.Truncated); n != "" {
+		a.r.Notes = append(a.r.Notes, n)
+	}
 	if n := s.GatedNote(); n != "" {
 		a.r.Notes = append(a.r.Notes, n+". Audit the docs' source repository to score them.")
 	}

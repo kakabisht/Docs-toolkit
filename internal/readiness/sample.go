@@ -35,7 +35,7 @@ type Sample struct {
 // proportion to their size, evenly spaced within each section, with the
 // entry page always included. The choice depends only on the set of URLs, so
 // the same site gives the same sample. n <= 0 means every page.
-func SamplePages(s *crawl.Site, n, maxPages int) Sample {
+func SamplePages(s *crawl.Site, n int) Sample {
 	sm := Sample{Sources: map[string]int{}, Sections: map[string]int{}}
 	var ok []*model.Page
 	noindex, old := 0, 0
@@ -64,7 +64,7 @@ func SamplePages(s *crawl.Site, n, maxPages int) Sample {
 	}
 	sort.Slice(ok, func(i, j int) bool { return ok[i].Key < ok[j].Key })
 	sm.Discovered = len(ok)
-	sm.Truncated = maxPages > 0 && len(s.Pages) >= maxPages
+	sm.Truncated = s.Truncated > 0
 	chosen := ok
 	if n > 0 && n < len(ok) {
 		chosen = stratified(ok, n)
@@ -86,7 +86,7 @@ func SamplePages(s *crawl.Site, n, maxPages int) Sample {
 		sm.Mode = Indicative
 	}
 	if sm.Truncated {
-		sm.Warnings = append(sm.Warnings, fmt.Sprintf("Discovery stopped at the page limit (%d): the site has more pages than were seen. Raise --max-pages for an audit.", maxPages))
+		sm.Warnings = append(sm.Warnings, fmt.Sprintf("Discovery stopped at the page limit (%d): the site has more pages than were seen. Raise --max-pages for an audit.", s.Truncated))
 	}
 	if sm.Size < MinSample {
 		sm.Mode = Indicative

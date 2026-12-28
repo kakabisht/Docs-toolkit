@@ -115,14 +115,12 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 	}
 	seeds = append(seeds, job{bu.String(), "crawl"})
 
-	var (
-		mu      sync.Mutex
-		queued  = map[string]bool{}
-		queue   = make(chan job, opt.MaxPages+len(seeds))
-		pending sync.WaitGroup
-		count   int
-		done    int
-	)
+	// The crawl goes level by level: the pages of a level are fetched in
+	// parallel, and the next level is made from their links in order. So a
+	// crawl that stops at MaxPages reads the same pages each time, whichever
+	// responses come back first.
+	queued := map[string]bool{}
+	var next []job
 	enqueue := func(j job) {
 		u, err := url.Parse(j.url)
 		if err != nil {
@@ -136,65 +134,77 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 			return
 		}
 		k := NormalizeURL(u)
-		mu.Lock()
-		defer mu.Unlock()
-		if queued[k] || count >= opt.MaxPages {
+		if queued[k] {
+			return
+		}
+		if len(queued) >= opt.MaxPages {
+			s.Truncated = opt.MaxPages
 			return
 		}
 		queued[k] = true
-		count++
-		pending.Add(1)
-		queue <- job{u.String(), j.source}
+		next = append(next, job{u.String(), j.source})
 	}
 	for _, j := range seeds {
 		enqueue(j)
 	}
-
-	go func() { pending.Wait(); close(queue) }()
-	var wg sync.WaitGroup
-	for w := 0; w < opt.Workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range queue {
-				pg, skipped := fetchPage(ctx, c, j.url, j.source)
-				if pg == nil {
+	var (
+		mu   sync.Mutex
+		done int
+	)
+	for len(next) > 0 && ctx.Err() == nil {
+		level := next
+		next = nil
+		pages := make([]*model.Page, len(level))
+		skipped := make([]string, len(level))
+		jobs := make(chan int)
+		total := len(queued)
+		var wg sync.WaitGroup
+		for range min(opt.Workers, len(level)) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					pages[i], skipped[i] = fetchPage(ctx, c, level[i].url, level[i].source)
 					mu.Lock()
-					s.Skipped = append(s.Skipped, skipped)
 					done++
+					d := done
 					mu.Unlock()
-					pending.Done()
-					continue
-				}
-				mu.Lock()
-				s.Pages = append(s.Pages, pg)
-				done++
-				d, q := done, count
-				mu.Unlock()
-				if opt.Progress != nil {
-					opt.Progress(d, q)
-				}
-				if opt.Follow && pg.Err == "" {
-					base := mustParse(pg.FinalURL)
-					for _, l := range pg.Links {
-						if l.Image {
-							continue
-						}
-						ref, err := url.Parse(l.Href)
-						if err != nil || (ref.Scheme != "" && ref.Scheme != "http" && ref.Scheme != "https") {
-							continue
-						}
-						abs := base.ResolveReference(ref)
-						if s.isInternalURL(abs) {
-							enqueue(job{abs.String(), "crawl"})
-						}
+					if opt.Progress != nil {
+						opt.Progress(d, total)
 					}
 				}
-				pending.Done()
+			}()
+		}
+		for i := range level {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		for i, pg := range pages {
+			if pg == nil {
+				s.Skipped = append(s.Skipped, skipped[i])
+				continue
 			}
-		}()
+			s.Pages = append(s.Pages, pg)
+			if !opt.Follow || pg.Err != "" {
+				continue
+			}
+			base := mustParse(pg.FinalURL)
+			for _, l := range pg.Links {
+				if l.Image {
+					continue
+				}
+				ref, err := url.Parse(l.Href)
+				if err != nil || (ref.Scheme != "" && ref.Scheme != "http" && ref.Scheme != "https") {
+					continue
+				}
+				abs := base.ResolveReference(ref)
+				if s.isInternalURL(abs) {
+					enqueue(job{abs.String(), "crawl"})
+				}
+			}
+		}
 	}
-	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

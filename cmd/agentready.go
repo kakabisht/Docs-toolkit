@@ -161,7 +161,7 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 			target = cfg.BaseURL
 		}
 	}
-	sample := readiness.SamplePages(s, sampleN, cfg.MaxPages)
+	sample := readiness.SamplePages(s, sampleN)
 	var af *readiness.AfdocsResult
 	note := ""
 	mode := strings.ToLower(cfg.Audit.Afdocs)

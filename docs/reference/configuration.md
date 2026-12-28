@@ -41,7 +41,7 @@ Durations use Go syntax: `100ms`, `20s`, `5m`, `6h`.
 | `vocabulary` | string | | controlled vocabulary and alias file ([format](file-formats.md#vocabulary)), used by `check`, `graph`, `audit` and `draft` |
 | `include` | list | `[]` | globs of pages to keep, relative to the content root. Flag: `--include` (added to the list) |
 | `exclude` | list | `[]` | globs of pages to skip. Flag: `--exclude` (added to the list) |
-| `max_pages` | int | `2000` | stop after this many pages. Flag: `--max-pages` |
+| `max_pages` | int | `2000` | stop after this many pages. On a live site, this counts the URLs fetched, level by level from the sitemap, `llms.txt` and the start page, so each run reads the same ones. The report says when a run stopped here. Flag: `--max-pages` |
 | `follow` | bool | `true` | live sites: also crawl links beyond `llms.txt` and the sitemap. Flag: `--no-follow` |
 | `concurrency` | int | `8` | maximum concurrent HTTP requests. Flag: `--concurrency` |
 | `delay` | duration | `100ms` | minimum gap between requests to one host. Flag: `--delay` |
