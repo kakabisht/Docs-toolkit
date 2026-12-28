@@ -233,6 +233,7 @@ func LoadLocal(root string, opt LocalOptions) (*Site, error) {
 		}
 		excluded := !keep(rel, opt.Include, opt.Exclude)
 		if !excluded && opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages {
+			s.Truncated = opt.MaxPages
 			return filepath.SkipAll
 		}
 		b, ok := opt.Overlay[p]
@@ -409,7 +410,11 @@ func (s *Site) readOutsideMounts(mounts []outsideMount, opt LocalOptions, conten
 		add := func(file, rel, repoPath string) {
 			ext := strings.ToLower(path.Ext(file))
 			excluded := !keep(rel, opt.Include, opt.Exclude)
-			if !pageExts[ext] || (!excluded && opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages) {
+			if !pageExts[ext] {
+				return
+			}
+			if !excluded && opt.MaxPages > 0 && len(s.Pages) >= opt.MaxPages {
+				s.Truncated = opt.MaxPages
 				return
 			}
 			b, ok := opt.Overlay[file]

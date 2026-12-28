@@ -26,8 +26,8 @@ func site(sections map[string]int) *crawl.Site {
 
 func TestSampleIsStratifiedAndStable(t *testing.T) {
 	s := site(map[string]int{"guide": 60, "reference": 30, "blog": 10})
-	a := SamplePages(s, 20, 2000)
-	b := SamplePages(s, 20, 2000)
+	a := SamplePages(s, 20)
+	b := SamplePages(s, 20)
 	if fmt.Sprint(a.URLs) != fmt.Sprint(b.URLs) {
 		t.Fatal("sample differs between runs")
 	}
@@ -43,11 +43,12 @@ func TestSampleIsStratifiedAndStable(t *testing.T) {
 	if len(a.Warnings) == 0 {
 		t.Error("a sample under 30 pages should warn")
 	}
-	all := SamplePages(s, 0, 2000)
+	all := SamplePages(s, 0)
 	if all.Mode != Audit || all.Size != 101 {
 		t.Errorf("full run: mode %s size %d", all.Mode, all.Size)
 	}
-	if trunc := SamplePages(s, 0, 101); trunc.Mode != Indicative || !trunc.Truncated {
+	s.Truncated = 101
+	if trunc := SamplePages(s, 0); trunc.Mode != Indicative || !trunc.Truncated {
 		t.Errorf("hitting the page limit should be indicative: %+v", trunc.Mode)
 	}
 }
@@ -103,7 +104,7 @@ func TestSampleSizeBeforeSmallSections(t *testing.T) {
 	for i := 0; i < 17; i++ {
 		secs[fmt.Sprintf("creative-%02d", i)] = 1
 	}
-	sm := SamplePages(site(secs), 50, 2000)
+	sm := SamplePages(site(secs), 50)
 	small := 0
 	for i := 0; i < 17; i++ {
 		small += sm.Sections[fmt.Sprintf("creative-%02d", i)]
@@ -145,7 +146,7 @@ func TestSampleLeavesOutNoIndexAndOldVersions(t *testing.T) {
 			p.NoIndex = true
 		}
 	}
-	sm := SamplePages(s, 0, 2000)
+	sm := SamplePages(s, 0)
 	if sm.Discovered != 21 || sm.Size != 21 {
 		t.Errorf("noindex pages sampled: discovered %d, size %d, want 21", sm.Discovered, sm.Size)
 	}
@@ -160,7 +161,7 @@ func TestSampleLeavesOutNoIndexAndOldVersions(t *testing.T) {
 			local.Pages = append(local.Pages, &model.Page{Key: k, Path: fmt.Sprintf("docs/v2/%s/p%d.md", v, i), Source: "local"})
 		}
 	}
-	sm = SamplePages(local, 0, 2000)
+	sm = SamplePages(local, 0)
 	for _, u := range sm.URLs {
 		if strings.Contains(u, "2.22") {
 			t.Errorf("a page of an old version is sampled: %s", u)

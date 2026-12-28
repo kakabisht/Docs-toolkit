@@ -17,6 +17,14 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 
 ### Fixed
 
+- **Crawls that reach `max_pages`.** On a live site with more URLs than the limit, each run
+  read a slightly different set of pages, because it depended on which responses came back
+  first. On one docs site, the same build gave from 134 to 147 warnings. docsbot now crawls
+  level by level, so the same site gives the same pages.
+- **Runs that stop at `max_pages` say so.** `check` and `audit` didn't mention that they had
+  stopped at the limit, so a partial result looked complete. The run summary and the audit's
+  notes now say it, and JSON reports give the limit in `truncated_at`. `agent-ready` said it
+  only when no URL had been left out as a PDF, for example; now it always does.
 - **Pages marked `noindex` in `audit` and `graph`.** On a live site, both commands counted
   pages whose robots meta tag says `noindex`, although `agent-ready` left them out and
   [D23](decisions.md#d23-versioned-docs-one-problem-one-finding-where-readers-are) says all

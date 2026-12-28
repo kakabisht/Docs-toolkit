@@ -319,7 +319,7 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 	if n := len(s.Skipped); n > 0 {
 		progress("left out %d URLs that are not pages: %s", n, strings.Join(s.Skipped[:min(n, 3)], ", ")+map[bool]string{true: ", …", false: ""}[n > 3])
 	}
-	for _, n := range []string{s.GatedNote(), s.SoftNotFoundNote()} {
+	for _, n := range []string{finding.LimitNote(s.Truncated), s.GatedNote(), s.SoftNotFoundNote()} {
 		if n != "" {
 			progress("%s", n)
 		}

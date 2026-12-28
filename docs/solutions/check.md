@@ -39,7 +39,8 @@ from the site root, as pretty URLs, and as full URLs to `base_url`. Navigation c
 `mkdocs.yml`, `SUMMARY.md`, Docusaurus sidebars or the folder structure.
 
 On a live site, docsbot reads `llms.txt`, then the sitemaps listed in `robots.txt`, then
-follows internal links up to `--max-pages`. It waits 100 ms between requests to a host,
+follows internal links up to `--max-pages`. If there are more pages than that, the run
+summary says that it stopped at the limit. docsbot waits 100 ms between requests to a host,
 makes at most eight at a time and two to one host (`links.external_per_host`), honours
 `Retry-After` on `429`, and caches responses on disk for six hours.
 
