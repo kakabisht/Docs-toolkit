@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks that each action pinned to a commit SHA in .github/workflows is pinned
+# Checks that each action pinned to a commit SHA in action.yml or
+# .github/workflows is pinned
 # to the commit of the version its comment names:
 #   uses: owner/repo@<40-character SHA> # v1.2.3
 # A pin that doesn't match, or has no version comment, is reported with its file
@@ -7,7 +8,7 @@
 set -euo pipefail
 shopt -s nullglob
 
-files=(.github/workflows/*.yml .github/workflows/*.yaml)
+files=(action.yml .github/workflows/*.yml .github/workflows/*.yaml)
 pin='uses:[[:space:]]*([^@[:space:]]+)@([0-9a-f]{40})([[:space:]]*#[[:space:]]*([^[:space:]]+))?'
 status=0
 checked=0

@@ -16,7 +16,9 @@ repository also ships a GitHub Action.
 
 ## GitHub Actions
 
-The action installs docsbot and runs one command.
+The action installs docsbot and runs one command. For a release, it downloads the binary from
+the releases page and checks it against the release's `checksums.txt`. If the checksum is
+wrong, the step fails.
 
 ```yaml
 # .github/workflows/docs.yml
@@ -46,11 +48,11 @@ If the docs already have many findings,
 | Input | Required | Default | Description |
 | --- | --- | --- | --- |
 | `command` | yes | | docsbot command and arguments, without `docsbot` |
-| `version` | no | `latest` | docsbot version to install: a module version such as `v0.1.0`, or `latest` |
+| `version` | no | `latest` | docsbot version to install: a release such as `v0.6.3`, or `latest`. A branch or a commit is built from source with Go, which is slower |
 | `node` | no | `"false"` | `"true"` sets up Node 22, needed by `agent-ready check` |
 | `working-directory` | no | `.` | folder to run the command in |
 
-Pin `version` (for example `v0.1.0`) for reproducible builds. The command is split on
+Pin `version` (for example `v0.6.3`) for reproducible builds. The command is split on
 spaces, so quote nothing inside it.
 
 ### Upload SARIF to code scanning
@@ -88,7 +90,7 @@ Install with Go, or download a binary from the
 [releases page](https://github.com/kakabisht/Docs-toolkit/releases), then run docsbot:
 
 ```bash
-go install github.com/kakabisht/Docs-toolkit/cmd/docsbot@v0.1.0
+go install github.com/kakabisht/Docs-toolkit/cmd/docsbot@v0.6.3
 docsbot check docs -f junit -o docsbot-junit.xml
 ```
 

@@ -63,6 +63,13 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
   them in `soft_not_found`. See
   [D29](decisions.md#d29-a-not-found-page-is-a-missing-page-whatever-its-status).
 
+### Changed
+
+- **The GitHub Action installs the released binary.** It downloads the release and checks it
+  against `checksums.txt`, instead of compiling docsbot on each run. A branch or commit as
+  `version` is still built from source. The actions it uses are pinned to commits. See
+  [D32](decisions.md#d32-the-action-installs-the-released-binary).
+
 ## v0.6.3
 
 Release fix only.

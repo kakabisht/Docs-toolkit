@@ -11,7 +11,9 @@ inputs:
       'agent-ready check docs --site https://docs.example.com --fail-under 70'
     required: true
   version:
-    description: docsbot version to install (a module version or "latest")
+    description: >-
+      docsbot version to install: a release such as v0.6.3, "latest",
+      or a branch or commit, which is built from source
     default: latest
   node:
     description: Set up Node 22 for afdocs (needed by agent-ready check)
@@ -22,15 +24,34 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-go@v7
+    - id: release
+      shell: bash
+      env:
+        DOCSBOT_VERSION: ${{ inputs.version }}
+        DOCSBOT_ARCH: ${{ runner.arch }}
+      run: |
+        dir="$RUNNER_TEMP/docsbot-bin"
+        code=0
+        "$GITHUB_ACTION_PATH/scripts/install-release.sh" "$DOCSBOT_VERSION" "$dir" || code=$?
+        case $code in
+          0) echo "$dir" >> "$GITHUB_PATH" ;;
+          3) echo "source=true" >> "$GITHUB_OUTPUT" ;;
+          *) exit "$code" ;;
+        esac
+    - if: steps.release.outputs.source == 'true'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: stable
+        cache: false
+    - if: steps.release.outputs.source == 'true'
+      shell: bash
+      env:
+        DOCSBOT_VERSION: ${{ inputs.version }}
+      run: go install "github.com/kakabisht/Docs-toolkit/cmd/docsbot@$DOCSBOT_VERSION"
     - if: inputs.node == 'true'
-      uses: actions/setup-node@v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 22
-    - shell: bash
-      run: go install github.com/kakabisht/Docs-toolkit/cmd/docsbot@${{ inputs.version }}
     - shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:

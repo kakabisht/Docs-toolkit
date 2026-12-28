@@ -227,6 +227,8 @@ the HTTP providers are tested against local servers.
 
 ## D16. The GitHub Action runs one command
 
+[D32](#d32-the-action-installs-the-released-binary) replaces how the action installs docsbot.
+
 `action.yml` installs docsbot with Go and runs the command it is given, so
 every feature is available in CI without a separate interface to maintain.
 Node is only set up when `node: true`, for `agent-ready check`. For pull
@@ -638,3 +640,23 @@ one edit to an old page brings all of its findings into the pull request.
 
 What would change it: findings with an identity of their own that survives an
 edit to their line.
+
+## D32. The action installs the released binary
+
+The action compiled docsbot with `go install` on every run (D16), which took
+most of the time of a short check. Releases already have binaries.
+
+- **Download the release, and check it.** The archive must match the
+  release's `checksums.txt`. If it doesn't, the step fails: building from
+  source instead would hide the problem.
+- **Build from source only when there is no binary.** A branch, a commit, a
+  tag without release files or a system without a build still works, with Go.
+- **Pin what the action uses.** `setup-go` and `setup-node` are pinned to
+  commits, as in this repository's own workflows, and CI checks the pins.
+
+The checksum shows that the download is what the release holds. It comes from
+the same place as the binary, so it doesn't show who built it. The release's
+attestation does: check it with `gh attestation verify`.
+
+What would change it: verifying the attestation in the action, if it can be
+done on every runner without asking for a token.
