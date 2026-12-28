@@ -70,6 +70,9 @@ type Report struct {
 	// Gated are the pages that need sign-in: the site served a sign-in page
 	// in their place, so they aren't sampled or scored (live sites).
 	Gated []model.Gated `json:"need_sign_in,omitempty"`
+	// SoftNotFound are the URLs that answered 200 with a not-found page, so
+	// they aren't scored (live sites).
+	SoftNotFound []string `json:"soft_not_found,omitempty"`
 }
 
 var vagueText = map[string]bool{"here": true, "click here": true, "this": true, "link": true, "read more": true, "more": true, "this page": true, "learn more": true, "see here": true, "this link": true, "docs": true}

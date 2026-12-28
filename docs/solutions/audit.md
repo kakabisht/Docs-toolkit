@@ -75,6 +75,9 @@ scored. The report's notes say how many there are, and the JSON report lists the
 `need_sign_in`. See [`check`](check.md) for how docsbot tells a sign-in page from a docs
 page.
 
+URLs that answer `200` with the site's not-found page are not scored either. The report says
+how many there are, and the JSON report lists them in `soft_not_found`.
+
 **Findability**
 
 | Dimension | Default weight | Checks |

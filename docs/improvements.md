@@ -29,6 +29,15 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
   and 4 warnings, all false, and now gives none; the audit scored 8 pages (44.8 / 100) and
   now scores the 3 public ones (80.6); agent readiness went from 66 to 78. See
   [D27](decisions.md#d27-a-sign-in-page-is-not-the-page-it-hides).
+- **Links to missing pages on live sites.** `check` and `links` said nothing about a link
+  to a page of the site that they had read and that returned `404`, or reported only its
+  anchor. Such a link is now a `link-missing-file` error.
+- **Soft 404s on live sites.** A Next.js site can answer `200` with its not-found page, and
+  docsbot scored each one as a page. Now they aren't checked or scored, links to them are
+  `link-missing-file` errors, and `check`, `audit` and `agent-ready check` say "N URLs
+  answered 200 with a not-found page; not scored" with the first few. JSON reports list
+  them in `soft_not_found`. See
+  [D29](decisions.md#d29-a-not-found-page-is-a-missing-page-whatever-its-status).
 
 ## v0.6.3
 

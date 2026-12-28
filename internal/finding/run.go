@@ -49,6 +49,9 @@ type Run struct {
 	// Gated are the pages that need sign-in: the site served a sign-in page
 	// in their place, so they weren't checked (live sites).
 	Gated []Gated `json:"need_sign_in,omitempty"`
+	// SoftNotFound are the URLs that answered 200 with a not-found page, so
+	// they weren't checked as pages (live sites).
+	SoftNotFound []string `json:"soft_not_found,omitempty"`
 }
 
 // Gated is a page behind a sign-in wall, and what shows it is one.
@@ -63,11 +66,24 @@ func GatedNote(urls []string) string {
 	if len(urls) == 0 {
 		return ""
 	}
+	return fmt.Sprintf("%s need sign-in; not scored: %s", count(len(urls), "page"), firstFew(urls))
+}
+
+// SoftNotFoundNote is the line that says how many URLs answered 200 with a
+// not-found page, with the first few.
+func SoftNotFoundNote(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s answered 200 with a not-found page; not scored: %s", count(len(urls), "URL"), firstFew(urls))
+}
+
+func firstFew(urls []string) string {
 	more := ""
 	if len(urls) > 3 {
 		more = fmt.Sprintf(" and %d more", len(urls)-3)
 	}
-	return fmt.Sprintf("%s need sign-in; not scored: %s%s", count(len(urls), "page"), strings.Join(urls[:min(len(urls), 3)], ", "), more)
+	return strings.Join(urls[:min(len(urls), 3)], ", ") + more
 }
 
 // Fetched is one thing a run read from elsewhere.
@@ -133,6 +149,9 @@ func (r *Run) Lines() []string {
 			urls = append(urls, g.URL)
 		}
 		out = append(out, GatedNote(urls))
+	}
+	if n := SoftNotFoundNote(r.SoftNotFound); n != "" {
+		out = append(out, n)
 	}
 	if r.External > 0 {
 		var parts []string

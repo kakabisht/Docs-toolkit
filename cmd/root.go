@@ -315,12 +315,14 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 			where = fmt.Sprintf(" (%s site, content root %s, nav from %s, %s anchors)", s.Generator, s.Content, s.Nav.Source, s.AnchorStyle)
 		}
 	}
-	progress("read %d pages%s in %s", len(s.Pages), where, time.Since(start).Round(time.Millisecond))
+	progress("read %d pages%s in %s", len(s.Pages)-len(s.SoftNotFound()), where, time.Since(start).Round(time.Millisecond))
 	if n := len(s.Skipped); n > 0 {
 		progress("left out %d URLs that are not pages: %s", n, strings.Join(s.Skipped[:min(n, 3)], ", ")+map[bool]string{true: ", …", false: ""}[n > 3])
 	}
-	if n := s.GatedNote(); n != "" {
-		progress("%s", n)
+	for _, n := range []string{s.GatedNote(), s.SoftNotFoundNote()} {
+		if n != "" {
+			progress("%s", n)
+		}
 	}
 	for _, n := range s.Notes {
 		progress("%s", n)

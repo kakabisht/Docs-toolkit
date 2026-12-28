@@ -270,9 +270,10 @@ func followLLMSTxt(ctx context.Context, c *fetch.Client, loc string, body []byte
 // with its content type.
 func fetchPage(ctx context.Context, c *fetch.Client, u, source string) (*model.Page, string) {
 	r := c.Get(ctx, u)
-	var pg *model.Page
+	pg := softNotFound(r)
 	ct := strings.ToLower(r.ContentType)
 	switch {
+	case pg != nil: // a not-found page, whatever the URL ends in
 	case r.Err != "" || !r.OK():
 		pg = &model.Page{Format: "unknown", Anchors: map[string]bool{}}
 		if err := fetch.ErrStatus(r); err != nil {

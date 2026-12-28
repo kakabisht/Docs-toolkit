@@ -60,7 +60,7 @@ func (c *checker) fetched(u string, r *fetch.Response) {
 
 // stats fills in what the run checked.
 func (c *checker) stats() *Stats {
-	st := &Stats{Pages: len(c.s.Pages), NotFetched: map[string]int{}, Validated: c.validated, Unvalidated: c.unvalidated, Copies: c.mdcopies}
+	st := &Stats{Pages: len(c.s.Pages) - len(c.s.SoftNotFound()), NotFetched: map[string]int{}, Validated: c.validated, Unvalidated: c.unvalidated, Copies: c.mdcopies}
 	if c.s.Policy != nil {
 		for _, p := range c.s.Pages {
 			if c.s.Policy.SkipsPage(p) != "" {
