@@ -26,6 +26,7 @@ anywhere you have not configured.
 | [Draft cited pages](solutions/draft.md) | start a page from your repository and transcripts, with a citation on every statement |
 | [Run the documentation agent](solutions/agent.md) | find what the code defines that the docs miss, draft the fix, and approve it |
 | [Serve docs over MCP](solutions/mcp.md) | let Claude Code or any MCP client search your docs, find problems in them and propose fixes |
+| [Use docsbot as an agent skill](solutions/skill.md) | have Claude, Codex, ChatGPT or Gemini CLI run docsbot and explain the findings |
 | [Run docsbot in CI](solutions/ci.md) | gate pull requests with the GitHub Action, SARIF or JUnit |
 
 ## Reference

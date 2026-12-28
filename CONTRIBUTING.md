@@ -79,6 +79,7 @@ make serve-example  # serves testdata/site as a live site on :8484
 | `internal/convert/` | the AsciiDoc converter |
 | `internal/draft/` | `draft`: sources, templates, the claim ledger, model providers and prompts |
 | `internal/gaps/`, `internal/agent/`, `internal/mcpctx/` | the documentation agent, its evaluation, and the MCP client and server |
+| `skills/` | the agent skill; `cmd/skill_test.go` checks the commands and tools it names |
 | `testdata/` | fixtures and golden files |
 | `docs/` | user documentation and design decisions |
 
