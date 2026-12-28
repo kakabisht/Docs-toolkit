@@ -756,27 +756,43 @@ func (s *Site) Find(ref string) *model.Page {
 	return nil
 }
 
-// Published is the site without its draft pages, which generators don't
-// publish, and without the versions readers don't use now (the versions
-// setting): the view the audit and the knowledge graph measure. Links still
-// resolve to those pages, so a link to one can be told apart from a broken
-// link.
-func (s *Site) Published() *Site {
-	n := 0
+// HiddenPages is how many pages Published leaves out because a robots meta
+// tag marks them noindex: readers and agents aren't sent to them. When every
+// page is marked, the tag hides the whole site (a staging copy, for example)
+// and says nothing about a page, so none is left out.
+func (s *Site) HiddenPages() int {
+	hidden, read := 0, 0
 	for _, p := range s.Pages {
-		if p.Draft || s.OldVersion(p) {
-			n++
+		if p.Err != "" {
+			continue
+		}
+		read++
+		if p.NoIndex {
+			hidden++
 		}
 	}
-	if n == 0 {
-		return s
+	if hidden == read {
+		return 0
 	}
+	return hidden
+}
+
+// Published is the site without its draft pages, which generators don't
+// publish, without the versions readers don't use now (the versions
+// setting), and without pages marked noindex: the view the audit and the
+// knowledge graph measure. Links still resolve to those pages, so a link to
+// one can be told apart from a broken link.
+func (s *Site) Published() *Site {
+	hide := s.HiddenPages() > 0
 	v := *s
-	v.Pages = make([]*model.Page, 0, len(s.Pages)-n)
+	v.Pages = make([]*model.Page, 0, len(s.Pages))
 	for _, p := range s.Pages {
-		if !p.Draft && !s.OldVersion(p) {
+		if !p.Draft && !s.OldVersion(p) && !(hide && p.NoIndex && p.Err == "") {
 			v.Pages = append(v.Pages, p)
 		}
+	}
+	if len(v.Pages) == len(s.Pages) {
+		return s
 	}
 	return &v
 }

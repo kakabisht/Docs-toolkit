@@ -46,7 +46,7 @@ func Build(s *crawl.Site, opt Options) *Graph {
 	if opt.MaxRelated == 0 {
 		opt.MaxRelated = 3
 	}
-	s = s.Published() // drafts are not published, so not part of the graph
+	s = s.Published() // drafts and pages marked noindex are not part of the graph
 	b := &builder{s: s, opt: opt, g: &Graph{Source: s.Source, Meta: map[string]string{}}, seen: map[string]bool{}}
 	b.pg = graph.Build(s)
 	if b.pg.Entry != "" {

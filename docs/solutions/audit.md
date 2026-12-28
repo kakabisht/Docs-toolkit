@@ -70,6 +70,9 @@ content type, the `content-types` dimension is not scored. Metadata fields that 
 out of `ownership-freshness`, and the dimension is not scored when nothing is left. The
 report says so; audit the repository to score them.
 
+Pages marked `noindex` in a robots meta tag are left out, and the notes say how many. If
+every page is marked, as on a staging site, docsbot audits them all.
+
 Pages that need sign-in, where the site served a sign-in page in their place, are not
 scored. The report's notes say how many there are, and the JSON report lists them in
 `need_sign_in`. See [`check`](check.md) for how docsbot tells a sign-in page from a docs
