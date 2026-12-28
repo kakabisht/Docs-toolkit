@@ -542,3 +542,32 @@ every docs page was public.
 What would change it: signing in. docsbot sends no credentials, and reading
 private docs would need a way to hold them that keeps principle 3. Until
 then, check the docs' source repository.
+
+## D28. One agent skill that runs docsbot
+
+People asked for docsbot as a Claude skill, a ChatGPT skill and a Gemini Gem.
+`skills/docsbot-check-docs` is one folder in the Agent Skills format
+(agentskills.io), which Claude, Codex, the ChatGPT desktop app, Gemini CLI and
+Antigravity read.
+
+- **The skill runs docsbot; it doesn't replace it.** An assistant that judges
+  docs from a copy of the rules gives different findings each time, with lines
+  it guessed. That breaks principles 4 and 5. So the skill says to report only
+  what docsbot printed, and to stop if docsbot can't run.
+- **No Gem and no custom GPT.** Neither can run docsbot on the reader's
+  machine, so the model would do the checking. `mcp serve --http` stays on
+  local addresses: opening it to a hosted assistant would send the docs off
+  the machine.
+- **MCP for everything else.** An assistant without skills can use
+  `docsbot mcp serve`. That is one interface to keep, not one per vendor.
+- **Offline, and no edits.** The skill's `check` and `links` commands use
+  `--offline`. Fixes go through `propose_edit` (D19) or are shown as a diff,
+  and only a person applies a proposal.
+- **The name says what it does.** Codex CLI lists skills to its model by name,
+  without the description, so `docsbot` alone wouldn't be chosen for "check
+  the docs".
+- **Tests keep it true.** The skill is text that can fall behind the code. A
+  test checks that each command, flag and MCP tool it names exists.
+
+What would change it: a Gem or custom GPT that can run a local program or a
+local MCP server.

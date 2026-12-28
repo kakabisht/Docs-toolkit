@@ -206,6 +206,7 @@ docsbot mcp serve ./docs-repo --http 127.0.0.1:8765
 
 ## Related
 
+- [Use docsbot as an agent skill](skill.md)
 - [`mcp serve` in the CLI reference](../reference/cli.md#docsbot-mcp-serve)
 - [`proposals` in the CLI reference](../reference/cli.md#docsbot-proposals)
 - [Why edits are proposals](../decisions.md#d19-edits-over-mcp-are-proposals)
