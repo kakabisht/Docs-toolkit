@@ -38,6 +38,9 @@ func Write(w io.Writer, format string, rep Report) error {
 		}
 		if rep.Run != nil {
 			doc["run"] = rep.Run
+			if rep.Run.Baseline != nil {
+				doc["baseline"] = nonNil(rep.Known)
+			}
 		}
 		return enc.Encode(doc)
 	case "github":

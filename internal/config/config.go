@@ -184,6 +184,9 @@ type CheckConfig struct {
 	// Renames is a rename map file (old and new component names by kind) for
 	// the deprecated-name rule; build one with `docsbot renames build`.
 	Renames string `yaml:"renames"`
+	// Baseline is a file of known findings, which don't fail a run; write
+	// one with `docsbot check --write-baseline FILE`.
+	Baseline string `yaml:"baseline"`
 	// CodeValidators run local commands on code examples. They run only with
 	// --validate-examples: a config file read from the repository being
 	// checked must not be able to run commands on its own.
@@ -388,7 +391,7 @@ func Load(path string, searchDirs ...string) (Config, error) {
 	cfg.File = path
 	// file paths in the config are relative to the config file
 	dir := filepath.Dir(path)
-	for _, p := range []*string{&cfg.Vocabulary, &cfg.Check.Schema, &cfg.Check.Renames, &cfg.Audit.Tasks, &cfg.Audit.QueryLog} {
+	for _, p := range []*string{&cfg.Vocabulary, &cfg.Check.Schema, &cfg.Check.Renames, &cfg.Check.Baseline, &cfg.Audit.Tasks, &cfg.Audit.QueryLog} {
 		if *p != "" && !filepath.IsAbs(*p) {
 			*p = filepath.Join(dir, *p)
 		}

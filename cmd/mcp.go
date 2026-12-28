@@ -249,6 +249,13 @@ func repoTools(cfg config.Config, source string, network bool) (*mcpctx.RepoTool
 			fs := check.Run(ctx, s, o)
 			sum := runSummary(s, &st)
 			sum.URLs = nil
+			if path := cfg.Check.Baseline; path != "" {
+				b, err := finding.LoadBaseline(path)
+				if err != nil {
+					return nil, nil, err
+				}
+				fs, _, sum.Baseline = compareBaseline(b, path, fs, o.Offline, run.Base == "")
+			}
 			// the command that gives the same results from a terminal
 			sum.Command = "docsbot check " + source
 			if o.Offline {

@@ -115,6 +115,34 @@ than the age you set, by their front matter `date`, are `info`.
 `--changed-only` still reads the whole site, so a changed page that links to an unchanged
 one is checked correctly; it only filters what is reported.
 
+## Start with a baseline
+
+Docs that were never checked can have hundreds of findings. To stop new ones without fixing
+the old ones first, record what is there, and commit the file:
+
+```bash
+docsbot check docs --offline --write-baseline docsbot-baseline.json
+```
+
+Then set it in `docsbot.yml`, or pass `--baseline docsbot-baseline.json`:
+
+```yaml
+check:
+  baseline: docsbot-baseline.json
+```
+
+A run now reports, and fails on, only the findings that aren't in the file. The run summary
+says how many are, and `-f json` lists them under `baseline`. When you fix some, the summary
+says so: write the baseline again to drop them.
+
+Write the baseline with the flags your CI uses. One written with `--offline` has no external
+links, so a run without `--offline` reports those as new.
+
+docsbot compares a finding's rule, page and link target or line text, not its line number. So
+editing a page doesn't bring old findings back, but changing the line a finding is on does. A
+finding that covers several pages, such as `title-duplicate`, stays known when another page
+joins them.
+
 ## Change severities and the fail level
 
 Every rule has a default severity: `error`, `warning` or `info`. Change one for a run:

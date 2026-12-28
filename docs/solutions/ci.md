@@ -37,6 +37,10 @@ jobs:
 `fetch-depth: 0` fetches the base branch, which `--changed-only` needs to diff against.
 With `-f github`, findings appear as annotations on the changed lines.
 
+If the docs already have many findings,
+[start with a baseline](check.md#start-with-a-baseline), so only new ones fail the run.
+`--changed-only` works by file: old findings in a changed file still count without one.
+
 ### Inputs
 
 | Input | Required | Default | Description |
