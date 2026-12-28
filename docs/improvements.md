@@ -15,6 +15,11 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
   [Use docsbot as an agent skill](solutions/skill.md) and
   [D28](decisions.md#d28-one-agent-skill-that-runs-docsbot).
 
+- **Baselines.** `check --write-baseline FILE` records the findings a project has, and
+  `--baseline FILE` or `check.baseline` makes later runs report and fail on new ones only.
+  See [Start with a baseline](solutions/check.md#start-with-a-baseline) and
+  [D31](decisions.md#d31-a-baseline-keeps-known-findings-apart).
+
 ### Fixed
 
 - **Pages drawn in the browser.** docsbot doesn't run JavaScript, and it scored a live page

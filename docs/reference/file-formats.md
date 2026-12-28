@@ -89,6 +89,19 @@ mistakes, and Check that it works.
 
 ## Files docsbot writes
 
+### Baseline
+
+`check --write-baseline FILE` writes the findings a run gave, as JSON. `docsbot_baseline` is
+the format's version. Each entry in `findings` has:
+
+| Field | Contents |
+| --- | --- |
+| `rule` | the rule ID |
+| `file` | the page, relative to the repository root, or its URL on a live site |
+| `target` | the link's target, for a finding about a link |
+| `excerpt` | the text of the line, for any other finding in a local file |
+| `count` | how many findings are the same but for their line |
+
 ### Draft folder
 
 `draft write` writes to `drafts/<topic>` (or `--out`):

@@ -31,6 +31,8 @@ type checkFlags struct {
 	renames     string
 	validate    bool
 	issueForm   string
+	baseline    string
+	writeBase   string
 }
 
 func newCheckCmd() *cobra.Command {
@@ -92,6 +94,8 @@ func addCheckFlags(c *cobra.Command, f *checkFlags, withOnly bool) {
 	c.Flags().BoolVar(&f.extAnchors, "external-anchors", false, "also check #fragments on external pages")
 	c.Flags().BoolVar(&f.validate, "validate-examples", false, "run check.code_validators on code examples (they run local commands)")
 	c.Flags().StringVar(&f.issueForm, "issue-form", "", "GitHub issue form to fill for -f issue (default: the repository's docs form in .github/ISSUE_TEMPLATE)")
+	c.Flags().StringVar(&f.baseline, "baseline", "", "file of known findings: report and fail on new ones only (default: check.baseline)")
+	c.Flags().StringVar(&f.writeBase, "write-baseline", "", "write this run's findings to a baseline file, and exit 0")
 	c.Flags().StringVar(&f.renames, "renames", "", "rename map of old component names to report (default: check.renames; build one with docsbot renames build)")
 }
 
@@ -111,12 +115,27 @@ func runCheck(cmd *cobra.Command, args []string, f checkFlags) error {
 	if err != nil {
 		return err
 	}
+	var base *finding.Baseline
+	basePath := firstNonEmpty(f.baseline, cfg.Check.Baseline)
+	switch {
+	case f.writeBase != "" && f.baseline != "":
+		return fmt.Errorf("use --baseline to compare with a baseline, or --write-baseline to write one, not both")
+	case f.writeBase != "" && f.changedOnly:
+		return fmt.Errorf("--write-baseline needs a full run: leave out --changed-only")
+	case f.writeBase == "" && basePath != "":
+		if base, err = finding.LoadBaseline(basePath); err != nil {
+			return err
+		}
+	}
 	client := newClient(cfg)
 	opt.Client = client
 	cfg.Offline = f.offline
 	s, err := loadSite(cmd.Context(), cfg, client, source)
 	if err != nil {
 		return err
+	}
+	if f.writeBase != "" && s.Only != "" {
+		return fmt.Errorf("--write-baseline needs a full run: give the docs folder, not one page")
 	}
 	if f.changedOnly {
 		if s.Mode != crawl.Local {
@@ -135,10 +154,25 @@ func runCheck(cmd *cobra.Command, args []string, f checkFlags) error {
 	var stats check.Stats
 	opt.Stats = &stats
 	fs := check.Run(cmd.Context(), s, opt)
+	if f.writeBase != "" {
+		b := finding.NewBaseline(fs)
+		if err := b.Write(f.writeBase); err != nil {
+			return err
+		}
+		progress("wrote %d findings to %s; compare later runs with --baseline %s", b.Total(), f.writeBase, f.writeBase)
+		return nil
+	}
+	run := runSummary(s, &stats)
+	var known []finding.Finding
+	if base != nil {
+		fs, known, run.Baseline = compareBaseline(base, basePath, fs, opt.Offline, !f.changedOnly && len(f.only) == 0 && s.Only == "")
+	}
 	if s.Mode == crawl.Local {
 		// paths relative to the repository root; print them relative to the working directory when inside it
-		for i := range fs {
-			fs[i].File = displayPath(s.Root, fs[i].File)
+		for _, list := range [][]finding.Finding{fs, known} {
+			for i := range list {
+				list[i].File = displayPath(s.Root, list[i].File)
+			}
 		}
 	}
 	w, done, err := out()
@@ -146,7 +180,7 @@ func runCheck(cmd *cobra.Command, args []string, f checkFlags) error {
 		return err
 	}
 	defer done()
-	rep := finding.Report{Findings: fs, Run: runSummary(s, &stats)}
+	rep := finding.Report{Findings: fs, Known: known, Run: run}
 	if gf.format == "issue" {
 		if rep.Issue, err = issueForm(s, f.issueForm); err != nil {
 			return err
@@ -165,6 +199,20 @@ func runCheck(cmd *cobra.Command, args []string, f checkFlags) error {
 		return &exitError{code: ExitFindings}
 	}
 	return nil
+}
+
+// compareBaseline splits fs into the findings that aren't in the baseline
+// and those that are. Only a full run can tell that an entry is gone, and an
+// offline one can't tell for external links.
+func compareBaseline(b *finding.Baseline, path string, fs []finding.Finding, offline, full bool) (fresh, known []finding.Finding, c *finding.BaselineCounts) {
+	fresh, known, missing := b.Split(fs)
+	c = &finding.BaselineCounts{File: path, Known: len(known)}
+	for _, e := range missing {
+		if full && !(offline && strings.HasPrefix(e.Rule, "link-external")) {
+			c.Missing++
+		}
+	}
+	return fresh, known, c
 }
 
 func checkOptions(cfg config.Config, f checkFlags) (check.Options, error) {

@@ -83,6 +83,8 @@ docsbot check [SOURCE] [flags]
 | `--external-anchors` | | also check `#fragments` on external pages |
 | `--changed-only` | | report only on files changed against `--base`. Needs a local directory |
 | `--base` | `origin/main` | git ref to compare against with `--changed-only` |
+| `--baseline` | `check.baseline` | file of known findings: report and fail on new ones only |
+| `--write-baseline` | | write this run's findings to a baseline file, and exit `0`. Needs a full run, so not with `--changed-only` or for one page |
 | `--renames` | `check.renames` | rename map file for the `deprecated-name` rule. Build one with [`docsbot renames build`](#docsbot-renames) |
 | `--validate-examples` | | run `check.code_validators` on code examples. They run local commands, so a config file in the repository you check can't run them on its own |
 | `--issue-form` | the repository's docs form | GitHub issue form (`.yml`) that `-f issue` fills in |

@@ -96,6 +96,7 @@ check:
   # todo_patterns: ['\bTODO\b', '\bTBD\b']
   # entry_pages: [/]     # routes allowed to have no inbound links
   # repo_docs: [README.md, CONTRIBUTING.md, AGENTS.md]  # the default; [] turns it off
+  # baseline: docsbot-baseline.json  # known findings that don't fail a run (docsbot check --write-baseline FILE)
   # renames: renames.yaml  # old component names for deprecated-name (docsbot renames build)
   # code_validators:       # run only with --validate-examples: they run local commands
   #   - name: otelcol-contrib

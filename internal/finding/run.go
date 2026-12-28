@@ -12,6 +12,7 @@ import (
 // them was made.
 type Report struct {
 	Findings []Finding
+	Known    []Finding  // findings in the baseline: only JSON lists them
 	Run      *Run       // nil: no run summary
 	Issue    *IssueForm // the repository's issue form, for -f issue
 }
@@ -46,6 +47,8 @@ type Run struct {
 	// asks for it: a mount's folder of another repository at a commit, or
 	// the versions a sitemap lists.
 	Fetched []Fetched `json:"fetched,omitempty"`
+	// Baseline says how many findings are in the baseline, when there is one.
+	Baseline *BaselineCounts `json:"baseline,omitempty"`
 	// Truncated is the page limit (max_pages), when the run stopped at it
 	// with pages left to read.
 	Truncated int `json:"truncated_at,omitempty"`
@@ -58,6 +61,30 @@ type Run struct {
 	// Scripted are the pages that have no content without JavaScript, so
 	// they weren't checked (live sites).
 	Scripted []string `json:"needs_javascript,omitempty"`
+}
+
+// BaselineCounts compare a run with its baseline.
+type BaselineCounts struct {
+	File    string `json:"file"`
+	Known   int    `json:"known"`             // findings that are in it
+	Missing int    `json:"missing,omitempty"` // entries that match no finding (full runs only)
+}
+
+// Lines are the comparison in a sentence or two.
+func (b *BaselineCounts) Lines() []string {
+	are := "findings are"
+	if b.Known == 1 {
+		are = "finding is"
+	}
+	out := []string{fmt.Sprintf("%d %s in the baseline (%s) and not listed; -f json lists them", b.Known, are, b.File)}
+	if b.Missing > 0 {
+		were, they := "entries weren't", "they are fixed, write the baseline again to drop them"
+		if b.Missing == 1 {
+			were, they = "entry wasn't", "it is fixed, write the baseline again to drop it"
+		}
+		out = append(out, fmt.Sprintf("%d baseline %s found in this run: if %s", b.Missing, were, they))
+	}
+	return out
 }
 
 // Gated is a page behind a sign-in wall, and what shows it is one.
@@ -170,6 +197,9 @@ func (r *Run) Lines() []string {
 		pages += fmt.Sprintf("; link findings on %d are info by the project's policy (%s)", r.PolicyPages, strings.Join(r.Policy, ", "))
 	}
 	out = append(out, pages)
+	if r.Baseline != nil {
+		out = append(out, r.Baseline.Lines()...)
+	}
 	if n := LimitNote(r.Truncated); n != "" {
 		out = append(out, n)
 	}

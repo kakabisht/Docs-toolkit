@@ -617,3 +617,24 @@ reasons that no reader sees.
 
 What would change it: running a browser. It would see these pages as readers
 do, but would need a browser installed and make a crawl much slower.
+
+## D31. A baseline keeps known findings apart
+
+A project that starts to use docsbot can have hundreds of findings, and a
+check that always fails gets turned off. `--changed-only` works by file, so
+one edit to an old page brings all of its findings into the pull request.
+
+- **New findings fail, known ones don't.** A baseline file records the
+  findings a project has. A run with it reports the others.
+- **Apart, not hidden.** As in D22, every format says how many findings are in
+  the baseline, and JSON lists them with their own severity. The run also says
+  when an entry matches nothing, so the file gets shorter as docs get fixed.
+- **No line numbers.** A finding is known by its rule, its page, and its link
+  target or line text. An edit above it doesn't make it new. A second link to
+  the same missing page does count as new, because entries are counted.
+- **docsbot writes the file only when told to.** `--write-baseline` replaces
+  an older baseline and refuses to replace any other file. It refuses a
+  partial run, which would drop entries for what it didn't check.
+
+What would change it: findings with an identity of their own that survives an
+edit to their line.
