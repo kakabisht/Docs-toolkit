@@ -7,6 +7,14 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 
 ## Unreleased
 
+### Added
+
+- **Agent skill.** `skills/docsbot-check-docs` tells an AI assistant how to run docsbot,
+  read its results and suggest fixes. It works in Claude, Codex, the ChatGPT desktop app,
+  Gemini CLI and Antigravity. docsbot's own output doesn't change. See
+  [Use docsbot as an agent skill](solutions/skill.md) and
+  [D28](decisions.md#d28-one-agent-skill-that-runs-docsbot).
+
 ### Fixed
 
 - **Sign-in walls on live sites.** A docs site behind a login answered every product page
