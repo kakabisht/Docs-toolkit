@@ -55,6 +55,9 @@ type Run struct {
 	// SoftNotFound are the URLs that answered 200 with a not-found page, so
 	// they weren't checked as pages (live sites).
 	SoftNotFound []string `json:"soft_not_found,omitempty"`
+	// Scripted are the pages that have no content without JavaScript, so
+	// they weren't checked (live sites).
+	Scripted []string `json:"needs_javascript,omitempty"`
 }
 
 // Gated is a page behind a sign-in wall, and what shows it is one.
@@ -87,6 +90,19 @@ func SoftNotFoundNote(urls []string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s answered 200 with a not-found page; not scored: %s", count(len(urls), "URL"), firstFew(urls))
+}
+
+// ScriptedNote is the line that says how many pages have no content without
+// JavaScript, with the first few.
+func ScriptedNote(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	have := "have"
+	if len(urls) == 1 {
+		have = "has"
+	}
+	return fmt.Sprintf("%s %s no content without JavaScript; not scored: %s", count(len(urls), "page"), have, firstFew(urls))
 }
 
 func firstFew(urls []string) string {
@@ -164,8 +180,10 @@ func (r *Run) Lines() []string {
 		}
 		out = append(out, GatedNote(urls))
 	}
-	if n := SoftNotFoundNote(r.SoftNotFound); n != "" {
-		out = append(out, n)
+	for _, n := range []string{SoftNotFoundNote(r.SoftNotFound), ScriptedNote(r.Scripted)} {
+		if n != "" {
+			out = append(out, n)
+		}
 	}
 	if r.External > 0 {
 		var parts []string

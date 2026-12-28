@@ -135,6 +135,9 @@ type Report struct {
 	// SoftNotFound are the URLs that answered 200 with a not-found page, so
 	// they aren't scored (live sites).
 	SoftNotFound []string `json:"soft_not_found,omitempty"`
+	// Scripted are the pages that have no content without JavaScript
+	// (live sites).
+	Scripted []string `json:"needs_javascript,omitempty"`
 }
 
 // Dimension is one scored aspect.
@@ -187,15 +190,17 @@ func Run(s *crawl.Site, opt Options) *Report {
 	hidden := s.HiddenPages()
 	s = s.Published() // drafts and pages marked noindex are not audited
 	a := &auditor{s: s, opt: opt, g: opt.Graph, types: map[string]string{}, rank: map[string]float64{},
-		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Truncated: s.Truncated, Gated: s.Gated, SoftNotFound: s.SoftNotFound()}}
+		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Truncated: s.Truncated, Gated: s.Gated, SoftNotFound: s.SoftNotFound(), Scripted: s.Scripted}}
 	if n := finding.LimitNote(s.Truncated); n != "" {
 		a.r.Notes = append(a.r.Notes, n)
 	}
 	if n := s.GatedNote(); n != "" {
 		a.r.Notes = append(a.r.Notes, n+". Audit the docs' source repository to score them.")
 	}
-	if n := s.SoftNotFoundNote(); n != "" {
-		a.r.Notes = append(a.r.Notes, n+".")
+	for _, n := range []string{s.SoftNotFoundNote(), s.ScriptedNote()} {
+		if n != "" {
+			a.r.Notes = append(a.r.Notes, n+".")
+		}
 	}
 	if a.g == nil {
 		a.g = kg.Build(s, kg.Options{Vocab: opt.Vocab, ContentTypes: opt.ContentTypes})

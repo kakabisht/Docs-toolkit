@@ -230,6 +230,10 @@ func agentReadyReport(ctx context.Context, cfg config.Config, source, site strin
 		rep.SoftNotFound = s.SoftNotFound()
 		rep.Warnings = append(rep.Warnings, n+".")
 	}
+	if n := s.ScriptedNote(); n != "" {
+		rep.Scripted = s.Scripted
+		rep.Warnings = append(rep.Warnings, strings.Replace(n, "not scored", "left out of the other checks", 1)+".")
+	}
 	label(rep, s, sample, af, mode == "off")
 	if liveLLMS != "" {
 		rep.Warnings = append(rep.Warnings, "The repository has no llms.txt, so the llms.txt checks use the one the live site serves at "+liveLLMS+": the site generates it at build time.")

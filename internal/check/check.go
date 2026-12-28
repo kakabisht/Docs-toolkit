@@ -404,6 +404,15 @@ func (c *checker) ignoredURL(u string) bool {
 
 func (c *checker) links(ctx context.Context) {
 	s := c.s
+	// a page linked only from the menu of a page that isn't checked, such as
+	// one drawn in the browser, is not an orphan
+	for _, p := range s.Targets() {
+		for _, l := range p.Links {
+			if t := s.Resolve(p, l.Href); t.Kind == crawl.KindInternal && t.Page != nil && t.Page.Key != p.Key {
+				c.inbound[t.Page.Key] = true
+			}
+		}
+	}
 	for _, p := range s.Pages {
 		if p.Err != "" {
 			continue

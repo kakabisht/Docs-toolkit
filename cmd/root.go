@@ -300,6 +300,9 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 	s.EntryPages = cfg.Check.EntryPages
 	s.Fetched = fetched
 	if len(s.Pages) == 0 {
+		if n := len(s.Scripted); n > 0 {
+			return nil, fmt.Errorf("no page found on %s can be checked: %s. docsbot doesn't run JavaScript, so check the docs' source repository instead", source, strings.Join(nonEmpty(s.GatedNote(), s.ScriptedNote()), "; "))
+		}
 		if n := len(s.Gated); n > 0 {
 			return nil, fmt.Errorf("all %d pages found on %s need sign-in (the site served a sign-in page in their place), so there is nothing to check; check the docs' source repository instead", n, source)
 		}
@@ -319,7 +322,7 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 	if n := len(s.Skipped); n > 0 {
 		progress("left out %d URLs that are not pages: %s", n, strings.Join(s.Skipped[:min(n, 3)], ", ")+map[bool]string{true: ", …", false: ""}[n > 3])
 	}
-	for _, n := range []string{finding.LimitNote(s.Truncated), s.GatedNote(), s.SoftNotFoundNote()} {
+	for _, n := range []string{finding.LimitNote(s.Truncated), s.GatedNote(), s.SoftNotFoundNote(), s.ScriptedNote()} {
 		if n != "" {
 			progress("%s", n)
 		}
@@ -328,6 +331,16 @@ func loadSite(ctx context.Context, cfg config.Config, client *fetch.Client, sour
 		progress("%s", n)
 	}
 	return s, nil
+}
+
+func nonEmpty(ss ...string) []string {
+	var out []string
+	for _, s := range ss {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // localOptions are the settings for reading a local repository.
