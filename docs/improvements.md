@@ -1,11 +1,14 @@
 ---
 title: Changelog
-description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
+description: What changed in each docsbot release, from v0.7.0 back to v0.4.0.
 ---
 
 # Changelog
 
-## Unreleased
+## v0.7.0
+
+**Upgrade notes.** Scores and finding counts on live sites may change: sign-in, not-found,
+`noindex` and JavaScript-only pages are no longer scored as content.
 
 ### Added
 
