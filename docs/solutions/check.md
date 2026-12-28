@@ -52,6 +52,11 @@ how many pages need sign-in and lists the first few, for example
 `5 pages need sign-in; not scored`; the JSON report lists them all in `need_sign_in`. To
 check those pages, check the docs' source repository.
 
+A Next.js site can answer a missing page with `200` and its not-found page, a soft 404.
+docsbot treats it as missing: it isn't checked as a page, and a link to it is a
+`link-missing-file` error, as a link to a page that returns `404` is. The run summary says
+how many there are, and the JSON report lists them in `soft_not_found`.
+
 ## Hugo and Docsy sites
 
 docsbot reads a Hugo site's configuration (`hugo.toml`, `hugo.yaml` or `hugo.json`, at the

@@ -402,6 +402,7 @@ func runSummary(s *crawl.Site, st *check.Stats) *finding.Run {
 	if len(st.NotFetched) > 0 {
 		r.NotFetched = st.NotFetched
 	}
+	r.SoftNotFound = s.SoftNotFound()
 	for _, g := range s.Gated {
 		r.Gated = append(r.Gated, finding.Gated{URL: g.URL, Why: g.Why})
 	}

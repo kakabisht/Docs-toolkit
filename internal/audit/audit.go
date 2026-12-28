@@ -128,6 +128,9 @@ type Report struct {
 	// Gated are the pages that need sign-in: the site served a sign-in page
 	// in their place, so they aren't scored (live sites).
 	Gated []model.Gated `json:"need_sign_in,omitempty"`
+	// SoftNotFound are the URLs that answered 200 with a not-found page, so
+	// they aren't scored (live sites).
+	SoftNotFound []string `json:"soft_not_found,omitempty"`
 }
 
 // Dimension is one scored aspect.
@@ -180,9 +183,12 @@ func Run(s *crawl.Site, opt Options) *Report {
 	hidden := s.HiddenPages()
 	s = s.Published() // drafts and pages marked noindex are not audited
 	a := &auditor{s: s, opt: opt, g: opt.Graph, types: map[string]string{}, rank: map[string]float64{},
-		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Gated: s.Gated}}
+		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Gated: s.Gated, SoftNotFound: s.SoftNotFound()}}
 	if n := s.GatedNote(); n != "" {
 		a.r.Notes = append(a.r.Notes, n+". Audit the docs' source repository to score them.")
+	}
+	if n := s.SoftNotFoundNote(); n != "" {
+		a.r.Notes = append(a.r.Notes, n+".")
 	}
 	if a.g == nil {
 		a.g = kg.Build(s, kg.Options{Vocab: opt.Vocab, ContentTypes: opt.ContentTypes})

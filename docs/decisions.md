@@ -571,3 +571,27 @@ Antigravity read.
 
 What would change it: a Gem or custom GPT that can run a local program or a
 local MCP server.
+
+## D29. A not-found page is a missing page, whatever its status
+
+On a Next.js docs site, about 670 of 1,800 URLs answered `200` with the app's
+not-found page. Next.js had sent the status before it knew that the page was
+missing. docsbot scored each one as a page, and reported their shared title.
+Links to pages that did return `404` weren't reported by `check` either, when
+the crawl had already read the page.
+
+- **Believe the page, not the status.** A page is a soft 404 when its data
+  has the digest Next.js writes for a missing page, it is marked `noindex`,
+  and its content has at most 200 words. All three are needed: a page can
+  quote the digest, and drafts are `noindex` too.
+- **An empty page isn't proof.** An app that draws its content in the browser
+  also sends an empty page. Without the digest, docsbot doesn't say that the
+  page is missing.
+- **A link to it is broken.** Readers who follow it don't get a page, so it is
+  `link-missing-file`, the same as a link to a page that returns `404` or
+  `410`. This differs from D27: the page behind a sign-in wall exists.
+- **It isn't scored, and the report says so.** `check`, `audit` and
+  `agent-ready check` say how many there are and list them.
+
+What would change it: evidence from sites built with other frameworks. Each
+needs a mark as clear as this digest.
