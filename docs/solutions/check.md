@@ -58,6 +58,12 @@ docsbot treats it as missing: it isn't checked as a page, and a link to it is a
 `link-missing-file` error, as a link to a page that returns `404` is. The run summary says
 how many there are, and the JSON report lists them in `soft_not_found`.
 
+docsbot doesn't run JavaScript. A page whose HTML has a script but no text, image or video
+where its content goes is drawn in the browser, so docsbot can't check it. It doesn't report
+links to that page or to its anchors. The run summary says
+`3 pages have no content without JavaScript; not scored`, for example, and the JSON report
+lists them in `needs_javascript`. To check those pages, check the docs' source repository.
+
 ## Hugo and Docsy sites
 
 docsbot reads a Hugo site's configuration (`hugo.toml`, `hugo.yaml` or `hugo.json`, at the

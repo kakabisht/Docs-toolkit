@@ -595,3 +595,25 @@ the crawl had already read the page.
 
 What would change it: evidence from sites built with other frameworks. Each
 needs a mark as clear as this digest.
+
+## D30. A page drawn in the browser isn't an empty page
+
+docsbot doesn't run JavaScript (D25). A page that a script draws has a title
+and a menu in its HTML, and no text. docsbot took it for an empty page: its
+title was a duplicate, its anchors were missing, and its score was low for
+reasons that no reader sees.
+
+- **Say what docsbot can't see.** Such a page is a link target that isn't
+  checked, as in D24, and `check` and `audit` say how many there are.
+- **It counts for agents.** Many agents don't run JavaScript either, so for
+  them the page is empty. `agent-ready check` scores the share of pages that
+  can be read without it. The check is there only when a site has such pages,
+  so other sites' scores don't change. AFDocs isn't given these pages.
+- **Flag only what is clearly empty.** The page must have a script. Its
+  content region must have no text, or only "Loading", and no code, image,
+  video or embedded page. There must be at most 20 words outside the header,
+  the footer and menus, because some sites stream the text in after an empty
+  region. A page that forwards readers isn't flagged.
+
+What would change it: running a browser. It would see these pages as readers
+do, but would need a browser installed and make a crawl much slower.

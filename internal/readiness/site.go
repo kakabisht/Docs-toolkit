@@ -21,6 +21,9 @@ func SiteChecks(s *crawl.Site) []Check {
 	if c, ok := versionCanonicals(s); ok {
 		out = append(out, c)
 	}
+	if len(s.Scripted) > 0 {
+		out = append(out, scriptedCheck(s))
+	}
 	var pairs []CodePair
 	for _, p := range s.Pages {
 		if p.HTMLCode != nil {
@@ -31,6 +34,25 @@ func SiteChecks(s *crawl.Site) []Check {
 		out = append(out, RenderedCodeCheck(pairs))
 	}
 	return out
+}
+
+// scriptedCheck scores the share of a live site's pages that can be read
+// without running JavaScript, which many agents don't do.
+func scriptedCheck(s *crawl.Site) Check {
+	c := Check{ID: "content-without-javascript", Title: "Pages have their content without JavaScript", Weight: 2}
+	read := 0
+	for _, p := range s.Pages {
+		if p.Err == "" {
+			read++
+		}
+	}
+	n, total := len(s.Scripted), len(s.Scripted)+read
+	c.Score = float64(read) / float64(total)
+	c.Status = grade3(c.Score, 1, 0.95)
+	c.Message = fmt.Sprintf("%d of %d pages have no content without JavaScript", n, total)
+	c.Fix = "Render these pages on the server or at build time, so their text is in the HTML that agents fetch."
+	c.Examples = s.Scripted[:min(n, 5)]
+	return c
 }
 
 func robotsCheck(s *crawl.Site) Check {

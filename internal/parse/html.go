@@ -239,6 +239,7 @@ func HTML(src []byte) *model.Page {
 	}
 	p.Words = words
 	p.Chars = chars
+	p.NeedsScript = len(p.CodeBlocks) == 0 && needsScript(doc, mainNode)
 	if words <= ShortTextWords {
 		p.Text = strings.Join(text, " ")
 	}

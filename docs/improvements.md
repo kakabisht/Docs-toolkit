@@ -17,6 +17,12 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 
 ### Fixed
 
+- **Pages drawn in the browser.** docsbot doesn't run JavaScript, and it scored a live page
+  whose HTML has no content as an empty page. Now `check` and `audit` leave such pages out
+  and say "N pages have no content without JavaScript; not scored". `agent-ready check` has a
+  new check for them, `content-without-javascript`. JSON reports list them in
+  `needs_javascript`. See
+  [D30](decisions.md#d30-a-page-drawn-in-the-browser-isnt-an-empty-page).
 - **Crawls that reach `max_pages`.** On a live site with more URLs than the limit, each run
   read a slightly different set of pages, because it depended on which responses came back
   first. On one docs site, the same build gave from 134 to 147 warnings. docsbot now crawls

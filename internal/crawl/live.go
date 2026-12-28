@@ -214,7 +214,7 @@ func LoadLive(ctx context.Context, c *fetch.Client, base string, opt LiveOptions
 	sort.Slice(s.Pages, func(i, j int) bool { return s.Pages[i].URL < s.Pages[j].URL })
 	s.Pages = s.splitWalls(s.Pages)
 	// pages whose redirect landed on an already-fetched page are aliases, not new nodes
-	s.Pages = mergeRedirects(s.Pages)
+	s.Pages = s.splitScripted(mergeRedirects(s.Pages))
 	s.index()
 	return s, nil
 }

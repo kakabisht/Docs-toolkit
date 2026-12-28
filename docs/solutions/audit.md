@@ -81,6 +81,9 @@ page.
 URLs that answer `200` with the site's not-found page are not scored either. The report says
 how many there are, and the JSON report lists them in `soft_not_found`.
 
+Pages that have no content without JavaScript are not scored. The notes say how many there
+are, and the JSON report lists them in `needs_javascript`.
+
 **Findability**
 
 | Dimension | Default weight | Checks |

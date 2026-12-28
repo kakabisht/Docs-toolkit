@@ -73,6 +73,9 @@ type Report struct {
 	// SoftNotFound are the URLs that answered 200 with a not-found page, so
 	// they aren't scored (live sites).
 	SoftNotFound []string `json:"soft_not_found,omitempty"`
+	// Scripted are the pages that have no content without JavaScript
+	// (live sites).
+	Scripted []string `json:"needs_javascript,omitempty"`
 }
 
 var vagueText = map[string]bool{"here": true, "click here": true, "this": true, "link": true, "read more": true, "more": true, "this page": true, "learn more": true, "see here": true, "this link": true, "docs": true}

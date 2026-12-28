@@ -49,6 +49,9 @@ type Site struct {
 	// Skipped are URLs that answered with something other than a page (JSON,
 	// XML, PDF, images), each with its content type (live mode).
 	Skipped []string
+	// Scripted are the URLs of pages that have no content without JavaScript
+	// (live mode). They are link targets, not pages.
+	Scripted []string
 	// Truncated is the page limit, when the run stopped at it with pages left
 	// to read; 0 when it read everything.
 	Truncated int

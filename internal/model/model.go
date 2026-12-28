@@ -169,6 +169,9 @@ type Page struct {
 	// input: together they tell a sign-in wall from content (live mode).
 	Text          string `json:"-"`
 	PasswordField bool   `json:"-"`
+	// NeedsScript is set when an HTML page has no content until a script
+	// runs in the browser.
+	NeedsScript bool `json:"-"`
 
 	// Local-repository fields.
 	RepoPath       string         `json:"repo_path,omitempty"` // path relative to the repository root
