@@ -99,7 +99,7 @@ func wallReason(p *model.Page, text string, copies int) string {
 		return "asks the reader to sign in"
 	}
 	if copies >= minWallCopies && containsAny(text, mentionPhrases) {
-		return fmt.Sprintf("shares its text with %d other pages, and the text asks the reader to sign in", copies-1)
+		return fmt.Sprintf("shares its text with %d other pages, and the text mentions signing in", copies-1)
 	}
 	return ""
 }
