@@ -574,6 +574,14 @@ func (c *checker) link(p, from *model.Page, l model.Link, file string) {
 			return
 		}
 		c.inbound[t.Page.Key] = c.inbound[t.Page.Key] || t.Page.Key != p.Key
+		if t.Page.NotFound() {
+			msg := fmt.Sprintf("%s returns %d", t.URL, t.Page.Status)
+			if t.Page.SoftNotFound {
+				msg = fmt.Sprintf("%s answers %d with a not-found page", t.URL, t.Page.Status)
+			}
+			c.e.Add(missingRule, file, l.Line, l.Column, href, msg, "Update the link to the page's new address, or remove it.")
+			return
+		}
 		if t.ViaAlias {
 			c.e.Add("link-redirect", file, l.Line, l.Column, href, fmt.Sprintf("%s is an alias or redirect for %s", href, t.Page.Key), "Link to the canonical page to avoid a redirect hop.")
 		}

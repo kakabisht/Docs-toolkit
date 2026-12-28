@@ -156,6 +156,9 @@ type Page struct {
 	Aliases         []string    `json:"aliases,omitempty"`
 	Draft           bool        `json:"draft,omitempty"`
 	Err             string      `json:"error,omitempty"`
+	// SoftNotFound is set when the site answered a success status with its
+	// not-found page (a soft 404). Err is set too (live mode).
+	SoftNotFound bool `json:"-"`
 	// NotChecked says why a page is read only as a link target, not checked:
 	// it is excluded from the run, or the generator doesn't write it (Hugo
 	// build.render). Links to it resolve; its anchors aren't known, so
@@ -207,6 +210,10 @@ type List struct {
 	Items   int
 	Line    int
 }
+
+// NotFound reports whether the page isn't there: the site answered 404 or
+// 410, or a success status with its not-found page (live mode).
+func (p *Page) NotFound() bool { return p.SoftNotFound || p.Status == 404 || p.Status == 410 }
 
 // Redirected reports whether fetching the page ended at a different URL.
 func (p *Page) Redirected() bool { return p.FinalURL != "" && p.FinalURL != p.URL }

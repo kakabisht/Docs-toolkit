@@ -46,6 +46,9 @@ sign-in page as the page itself, so its `auth-` checks say the docs are public. 
 with these pages, those checks are skipped and left out of the score. See
 [`check`](check.md) for how docsbot tells a sign-in page from a docs page.
 
+URLs that answer `200` with the site's not-found page are not scored either. The report says
+how many there are, and the JSON report lists them in `soft_not_found`.
+
 Some sites generate `llms.txt` at build time, so the repository has none. When you check a
 repository with `--site` and it has no `llms.txt`, docsbot reads the one the live site serves
 at `/llms.txt` and adds a warning that says so. A response that is HTML, such as a site that

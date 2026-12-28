@@ -72,7 +72,7 @@ from the version you have installed.
 
 | Rule | Default | Reported when |
 | --- | --- | --- |
-| `link-missing-file` | error | a link points to a page or file that does not exist. A link into a version of the docs that isn't among the versions the site serves ([`versions.published`](configuration.md#versions)) says which version it is |
+| `link-missing-file` | error | a link points to a page or file that does not exist. A link into a version of the docs that isn't among the versions the site serves ([`versions.published`](configuration.md#versions)) says which version it is. On a live site, also a link to a page that returns `404` or `410`, or that answers `200` with a not-found page |
 | `link-other-version` | info | a link points to a version of the docs that the site serves but the run doesn't read ([`versions.published`](configuration.md#versions)), so it isn't checked. Read that version with [`mounts`](configuration.md#mounts) to check it |
 | `link-missing-anchor` | error | a link points to a `#section` that does not exist on the target page |
 | `link-case-mismatch` | error | a link only resolves on case-insensitive file systems (macOS, Windows), not on Linux |
