@@ -50,9 +50,9 @@ func TestSplitWalls(t *testing.T) {
 	want := map[string]string{
 		"/docs/lumen/install":       "asks the reader to sign in",
 		"/docs/lumen/configure":     "asks the reader to sign in",
-		"/docs/lumen/api":           "shares its text with 2 other pages, and the text asks the reader to sign in",
-		"/docs/lumen/cli":           "shares its text with 2 other pages, and the text asks the reader to sign in",
-		"/docs/lumen/sdk":           "shares its text with 2 other pages, and the text asks the reader to sign in",
+		"/docs/lumen/api":           "shares its text with 2 other pages, and the text mentions signing in",
+		"/docs/lumen/cli":           "shares its text with 2 other pages, and the text mentions signing in",
+		"/docs/lumen/sdk":           "shares its text with 2 other pages, and the text mentions signing in",
 		"/docs/lumen/release-notes": "redirects to the sign-in page https://docs.example.com/login?next=%2Fdocs%2Flumen%2Frelease-notes",
 	}
 	for k, w := range want {
