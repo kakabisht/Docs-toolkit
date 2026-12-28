@@ -177,7 +177,8 @@ type auditor struct {
 // Run audits a local or live docs set.
 func Run(s *crawl.Site, opt Options) *Report {
 	opt.Defaults()
-	s = s.Published() // drafts are not published: they are not audited
+	hidden := s.HiddenPages()
+	s = s.Published() // drafts and pages marked noindex are not audited
 	a := &auditor{s: s, opt: opt, g: opt.Graph, types: map[string]string{}, rank: map[string]float64{},
 		r: &Report{Source: s.Source, PartScores: map[string]float64{}, Weights: opt.Weights, Gated: s.Gated}}
 	if n := s.GatedNote(); n != "" {
@@ -185,6 +186,13 @@ func Run(s *crawl.Site, opt Options) *Report {
 	}
 	if a.g == nil {
 		a.g = kg.Build(s, kg.Options{Vocab: opt.Vocab, ContentTypes: opt.ContentTypes})
+	}
+	if hidden > 0 {
+		pages := "pages"
+		if hidden == 1 {
+			pages = "page"
+		}
+		a.r.Notes = append(a.r.Notes, fmt.Sprintf("Left out %d %s marked noindex: search engines and agents aren't meant to find them.", hidden, pages))
 	}
 	for _, p := range s.Pages {
 		if p.Err != "" {

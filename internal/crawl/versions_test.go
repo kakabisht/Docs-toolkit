@@ -88,3 +88,32 @@ func TestLiveVersionOf(t *testing.T) {
 		}
 	}
 }
+
+// Pages marked noindex are left out of the published view (D23), but not when
+// every page is: a staging site hides itself, and says nothing about a page.
+func TestPublishedNoIndex(t *testing.T) {
+	page := func(k string, noindex bool) *model.Page {
+		return &model.Page{Key: k, URL: "https://" + k, NoIndex: noindex}
+	}
+	s := &Site{Mode: Live, Pages: []*model.Page{page("lumen.example.com/a", false), page("lumen.example.com/b", true)}}
+	s.Base, _ = url.Parse("https://lumen.example.com/")
+	s.index()
+	pub := s.Published()
+	if len(pub.Pages) != 1 || pub.Pages[0].Key != "lumen.example.com/a" || pub.HiddenPages() != 0 || s.HiddenPages() != 1 {
+		t.Errorf("published %d pages, %d hidden before, %d after", len(pub.Pages), s.HiddenPages(), pub.HiddenPages())
+	}
+	if tg := pub.Resolve(pub.Pages[0], "/b"); !tg.Exists {
+		t.Error("a link to a noindex page no longer resolves")
+	}
+	// a page that couldn't be read stays, so what reports it still can
+	failed := page("lumen.example.com/c", true)
+	failed.Err = "HTTP 404"
+	s.Pages = append(s.Pages, failed)
+	if pub := s.Published(); len(pub.Pages) != 2 || s.HiddenPages() != 1 {
+		t.Errorf("with a failed page: %d pages, %d hidden", len(pub.Pages), s.HiddenPages())
+	}
+	staging := &Site{Mode: Live, Pages: []*model.Page{page("lumen.example.com/a", true), page("lumen.example.com/b", true)}}
+	if pub := staging.Published(); len(pub.Pages) != 2 || staging.HiddenPages() != 0 {
+		t.Errorf("a site that is all noindex: %d pages left, %d hidden", len(pub.Pages), staging.HiddenPages())
+	}
+}

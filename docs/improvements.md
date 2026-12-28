@@ -9,6 +9,11 @@ description: What changed in each docsbot release, from v0.6.3 back to v0.4.0.
 
 ### Fixed
 
+- **Pages marked `noindex` in `audit` and `graph`.** On a live site, both commands counted
+  pages whose robots meta tag says `noindex`, although `agent-ready` left them out and
+  [D23](decisions.md#d23-versioned-docs-one-problem-one-finding-where-readers-are) says all
+  three do. Now they leave them out, and the audit's notes say how many. When every page is
+  marked, as on a staging site, all of them are still measured.
 - **Sign-in walls on live sites.** A docs site behind a login answered every product page
   with `200` and the same small sign-in page, and docsbot scored 48 copies of it as docs.
   Now a short page that redirects to a sign-in address, asks the reader to sign in, or
