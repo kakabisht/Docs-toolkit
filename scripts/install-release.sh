@@ -68,7 +68,8 @@ fi
 
 mkdir -p "$dir"
 if [[ $ext == zip ]]; then
-  unzip -q -o "$tmp/$archive" "$bin" -d "$dir"
+  # Git Bash on GitHub's runners has no unzip; the tar in Windows reads zip files
+  "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$tmp/$archive")" -C "$(cygpath -w "$dir")" "$bin"
 else
   tar -xzf "$tmp/$archive" -C "$dir" "$bin"
 fi
